@@ -1860,6 +1860,7 @@ var IAS_LIMBI = {
         confirma: "Please confirm within the next hour, so I can free up the slot if you can't make it.",
         multumesc: "Thank you!",
         anulat: (d, h) => `As you asked, I've cancelled your driving lesson on ${d} at ${h}. Let me know when you're available, so we can find another time.`,
+        eliberat: (d, h) => `Your driving lesson on ${d} at ${h} is no longer in the schedule — I needed that slot. Let me know when you're available, so we can find another time. Sorry for the change!`,
         cuvinte: { zi: "DAY", ora: "TIME", loc: "PLACE" },
         toate3: "I've changed your driving lesson.\n*PLEASE NOTE: the DAY, the TIME and the PLACE are all changing.*",
         doua: (a, b) => `I've changed your driving lesson.\n*PLEASE NOTE: both the ${a} and the ${b} are changing.*`,
@@ -1889,6 +1890,7 @@ var IAS_LIMBI = {
         confirma: "Будь ласка, підтвердьте протягом години, щоб час можна було звільнити, якщо ви не зможете прийти.",
         multumesc: "Дякую!",
         anulat: (d, h) => `Як ви просили, заняття з водіння (${d}, ${h}) скасовано. Напишіть, коли вам зручно, і ми знайдемо інший час.`,
+        eliberat: (d, h) => `Ваше заняття з водіння (${d}, ${h}) більше не стоїть у розкладі — мені знадобився цей час. Напишіть, коли вам зручно, і ми знайдемо інший час. Вибачте за зміну!`,
         cuvinte: { zi: "ДЕНЬ", ora: "ЧАС", loc: "МІСЦЕ" },
         toate3: "Ваше заняття з водіння змінено.\n*УВАГА: змінюються ДЕНЬ, ЧАС і МІСЦЕ.*",
         doua: (a, b) => `Ваше заняття з водіння змінено.\n*УВАГА: змінюються ${a} і ${b}.*`,
@@ -1918,6 +1920,7 @@ var IAS_LIMBI = {
         confirma: "Пожалуйста, подтвердите в течение часа, чтобы время можно было освободить, если вы не сможете прийти.",
         multumesc: "Спасибо!",
         anulat: (d, h) => `Как вы просили, занятие по вождению (${d}, ${h}) отменено. Напишите, когда вам удобно, и мы подберём другое время.`,
+        eliberat: (d, h) => `Ваше занятие по вождению (${d}, ${h}) больше не стоит в расписании — мне понадобилось это время. Напишите, когда вам удобно, и мы подберём другое время. Извините за изменение!`,
         cuvinte: { zi: "ДЕНЬ", ora: "ВРЕМЯ", loc: "МЕСТО" },
         toate3: "Ваше занятие по вождению изменено.\n*ВНИМАНИЕ: меняются ДЕНЬ, ВРЕМЯ и МЕСТО.*",
         doua: (a, b) => `Ваше занятие по вождению изменено.\n*ВНИМАНИЕ: меняются ${a} и ${b}.*`,
@@ -1947,6 +1950,7 @@ var IAS_LIMBI = {
         confirma: "Gelemeyecekseniz saati boşaltabilmem için lütfen bir saat içinde onaylayın.",
         multumesc: "Teşekkürler!",
         anulat: (d, h) => `İsteğiniz üzerine ${d}, ${h} tarihli sürüş dersinizi iptal ettim. Başka bir saat bulmak için ne zaman uygun olduğunuzu yazın.`,
+        eliberat: (d, h) => `${d}, ${h} tarihli sürüş dersiniz programdan çıktı — o saate ihtiyacım oldu. Başka bir saat bulmak için ne zaman uygun olduğunuzu yazın. Değişiklik için kusura bakmayın!`,
         cuvinte: { zi: "GÜN", ora: "SAAT", loc: "YER" },
         toate3: "Sürüş dersinizde değişiklik var.\n*DİKKAT: GÜN, SAAT ve YER değişiyor.*",
         doua: (a, b) => `Sürüş dersinizde değişiklik var.\n*DİKKAT: ${a} ve ${b} değişiyor.*`,
@@ -1976,6 +1980,7 @@ var IAS_LIMBI = {
         confirma: "Merci de confirmer dans l'heure, pour que je puisse libérer le créneau si vous ne pouvez pas venir.",
         multumesc: "Merci !",
         anulat: (d, h) => `Comme vous l'avez demandé, j'ai annulé votre leçon de conduite du ${d} à ${h}. Dites-moi quand vous êtes disponible, pour trouver un autre créneau.`,
+        eliberat: (d, h) => `Votre leçon de conduite du ${d} à ${h} n'est plus au planning — j'ai eu besoin de ce créneau. Dites-moi quand vous êtes disponible, pour trouver un autre horaire. Désolé pour le changement !`,
         cuvinte: { zi: "le JOUR", ora: "l'HEURE", loc: "le LIEU" },
         toate3: "Votre leçon de conduite a changé.\n*ATTENTION : le JOUR, l'HEURE et le LIEU changent.*",
         doua: (a, b) => `Votre leçon de conduite a changé.\n*ATTENTION : ${a} et ${b} changent.*`,
@@ -2005,6 +2010,7 @@ var IAS_LIMBI = {
         confirma: "Bitte bestätigen Sie innerhalb einer Stunde, damit ich den Termin freigeben kann, falls Sie nicht kommen können.",
         multumesc: "Danke!",
         anulat: (d, h) => `Wie gewünscht habe ich Ihre Fahrstunde am ${d} um ${h} abgesagt. Sagen Sie mir Bescheid, wann Sie Zeit haben, damit wir einen neuen Termin finden.`,
+        eliberat: (d, h) => `Ihre Fahrstunde am ${d} um ${h} ist nicht mehr im Plan — ich habe den Termin anderweitig gebraucht. Sagen Sie mir, wann Sie Zeit haben, damit wir einen neuen Termin finden. Entschuldigen Sie die Änderung!`,
         cuvinte: { zi: "der TAG", ora: "die UHRZEIT", loc: "der ORT" },
         toate3: "Ihre Fahrstunde wurde geändert.\n*ACHTUNG: Es ändern sich TAG, UHRZEIT und ORT.*",
         doua: (a, b) => `Ihre Fahrstunde wurde geändert.\n*ACHTUNG: Es ändern sich ${a} und ${b}.*`,
@@ -2034,6 +2040,7 @@ var IAS_LIMBI = {
         confirma: "La prego di confermare entro un'ora, così posso liberare l'orario se non riesce a venire.",
         multumesc: "Grazie!",
         anulat: (d, h) => `Come richiesto, ho annullato la sua lezione di guida di ${d} alle ${h}. Mi faccia sapere quando è disponibile, così troviamo un altro orario.`,
+        eliberat: (d, h) => `La sua lezione di guida di ${d} alle ${h} non è più in programma — mi è servito quell'orario. Mi faccia sapere quando è disponibile, così troviamo un altro orario. Mi scusi per il cambio!`,
         cuvinte: { zi: "il GIORNO", ora: "l'ORA", loc: "il LUOGO" },
         toate3: "La sua lezione di guida è cambiata.\n*ATTENZIONE: cambiano il GIORNO, l'ORA e il LUOGO.*",
         doua: (a, b) => `La sua lezione di guida è cambiata.\n*ATTENZIONE: cambiano ${a} e ${b}.*`,
@@ -2063,6 +2070,7 @@ var IAS_LIMBI = {
         confirma: "Por favor, confirme en la próxima hora, para que pueda liberar el horario si no puede venir.",
         multumesc: "¡Gracias!",
         anulat: (d, h) => `Como me pidió, he cancelado su clase de conducir del ${d} a las ${h}. Dígame cuándo puede, para buscar otro horario.`,
+        eliberat: (d, h) => `Su clase de conducir del ${d} a las ${h} ya no está en el horario — necesité esa hora. Dígame cuándo puede, para buscar otro horario. ¡Disculpe el cambio!`,
         cuvinte: { zi: "el DÍA", ora: "la HORA", loc: "el LUGAR" },
         toate3: "Su clase de conducir ha cambiado.\n*ATENCIÓN: cambian el DÍA, la HORA y el LUGAR.*",
         doua: (a, b) => `Su clase de conducir ha cambiado.\n*ATENCIÓN: cambian ${a} y ${b}.*`,
@@ -2183,6 +2191,9 @@ function iasMesajStrain(id, n, e, t, a, r) {
     }
     return n === "created" ? `${cap} ${T.programat(iasFoLimba(id, t.date), u)}${f}\n${T.confirma} ${T.multumesc}`
         : n === "cancelled" ? `${cap} ${T.anulat(iasFoLimba(id, t.date), Se(t.startMin))} ${T.multumesc}`
+        /* Ședința a trecut la alt elev: cel de dinainte află că ora nu mai e a
+           lui — fără „cum ai cerut”, fiindcă n-a cerut el. */
+        : n === "eliberata" ? `${cap} ${T.eliberat(iasFoLimba(id, t.date), Se(t.startMin))}`
         : ""
 }
 
@@ -2487,7 +2498,7 @@ function yw(n, e, t, a, r) {
         return cap + schimbate.join("") + neschimbate.join("") + `\n\n${p.trim()} Mulțumesc!`
     }
 
-    return n === "created" ? `${s}, ${i}! \u021Ai-am programat \u0219edin\u021Ba de conducere ${fo(t.date)}, ora ${u}.${f}\n${p.trim()} Mul\u021Bumesc!` : n === "cancelled" ? `${s}, ${i}! Am anulat \u0219edin\u021Ba de conducere din ${fo(t.date)}, ora ${Se(t.startMin)}, la cererea ta. Scrie-mi ${l} ca s\u0103 g\u0103sim alt\u0103 or\u0103. Mul\u021Bumesc!` : ""
+    return n === "created" ? `${s}, ${i}! \u021Ai-am programat \u0219edin\u021Ba de conducere ${fo(t.date)}, ora ${u}.${f}\n${p.trim()} Mul\u021Bumesc!` : n === "cancelled" ? `${s}, ${i}! Am anulat \u0219edin\u021Ba de conducere din ${fo(t.date)}, ora ${Se(t.startMin)}, la cererea ta. Scrie-mi ${l} ca s\u0103 g\u0103sim alt\u0103 or\u0103. Mul\u021Bumesc!` : n === "eliberata" ? `${s}, ${i}! \u0218edin\u021Ba de conducere din ${fo(t.date)}, ora ${Se(t.startMin)}, nu mai r\u0103m\xE2ne \xEEn program \u2014 am avut nevoie de ora aceea. Scrie-mi ${l} ca s\u0103 g\u0103sim alt\u0103 or\u0103. \xCEmi pare r\u0103u pentru schimbare!` : ""
 }
 function sk(n, e, t) {
     let a = new Date,
@@ -5985,6 +5996,9 @@ function IasNoutate({ intrare: iasN, scurt: iasScurt }) {
     /* Pe scurt: titlul și o frază dedesubt, mereu la vedere. E felul în care
        văd „Ce e nou” ceilalți utilizatori: ce s-a schimbat pentru ei, fără
        amănunte de construcție. */
+    if (iasN.generic) return o.default.createElement("div", { className: "mb-3 flex items-baseline gap-2", "data-ias-noutate-generic": iasN.v },
+        o.default.createElement("span", { className: "text-sm font-semibold text-slate-900 flex-1" }, iasN.pana ? "Actualiz\u0103ri noi" : "Actualizare nou\u0103"),
+        o.default.createElement("span", { className: "font-mono-time text-xs text-slate-400" }, iasN.pana ? `${iasN.pana} \u2013 ${iasN.v}` : iasN.v));
     if (iasScurt) return o.default.createElement("div", { className: "mb-3", "data-ias-noutate-scurt": iasN.v },
         o.default.createElement("div", { className: "flex items-baseline gap-2" },
             o.default.createElement("span", { className: "text-sm font-semibold text-slate-900 flex-1" }, iasN.titlu),
@@ -7191,6 +7205,10 @@ function Hk({
         return o.default.createElement("button", {
             key: A,
             onClick: () => i(A),
+            /* Semne doar pentru înfățișare: ziua aleasă se aprinde (vezi
+               aspect2027.css), iar cea cu examen își păstrează chenarul mov. */
+            "data-ias-zi-aleasa": C ? "" : void 0,
+            "data-ias-zi-examen": iasEx ? "practic" : iasTeo ? "teoretic" : iasExTrecut ? "trecut" : void 0,
             className: `relative overflow-hidden flex-1 flex flex-col items-center py-2 rounded-xl border transition-colors ${C?"bg-slate-900 border-slate-900":"bg-white border-slate-200"}`,
             /* Ziua cu examen poartă chenar mov — plin la practic, punctat la
                teoretic, fiindcă teoreticul nu-ți ocupă mașina. */
@@ -8343,9 +8361,20 @@ function Rk({
         ascunsi: a.students.filter(L => L.id !== p && Pf(L) && (iasLipseste(L, m) || Nw(a.sessions, L.id, m, de))).length,
         value: p,
         onChange: L => {
+            let iasVechi = a.students.find(j => j.id === p);
             c(L);
             let T = a.students.find(j => j.id === L);
-            h(T ? gw(T, a.sessions) : "included"), e !== "edit" && (k(T?.defaultLocation || ""), O(iasLimbaDe(T)))
+            h(T ? gw(T, a.sessions) : "included");
+            /* Limba ședinței e a elevului: când schimbi elevul trece, fără
+               vorbă, pe limba celui nou — și la o ședință deja programată, nu
+               doar la una nouă. Altfel mesajele plecau în limba elevului de
+               dinainte. */
+            O(iasLimbaDe(T));
+            /* Locul de întâlnire: la o ședință nouă, cel obișnuit al elevului.
+               La una pe care o editezi, trece pe al noului elev doar dacă era
+               locul obișnuit al celui vechi (sau gol); un loc ales anume pentru
+               ședința asta rămâne. */
+            (e !== "edit" || !S || (iasVechi && S === (iasVechi.defaultLocation || ""))) && k(T?.defaultLocation || "")
         }
     })),
     o.default.createElement("div", {
@@ -14827,6 +14856,25 @@ function sS(n, e) {
     return 0
 }
 var u3 = [{
+    v: "v2.62.4.7",
+    titlu: "Ședința trecută la alt elev",
+    puncte: [
+        "Când schimbi elevul unei ședințe deja programate, limba ședinței trece singură pe a noului elev, fără să-ți spună nimic. Înainte rămânea a celui vechi: o ședință mutată de pe un elev pe engleză pe unul pe română trimitea mesajul în engleză.",
+        "Locul de întâlnire trece pe locul obișnuit al noului elev, dacă era cel obișnuit al elevului de dinainte (sau gol). Un loc ales anume pentru ședința aceea rămâne.",
+        "La salvare, noul elev primește mesajul de programare, nu de reprogramare — pentru el e o ședință nouă. Apoi, dacă vrei, îi scrii și elevului de dinainte, în limba lui, că ora nu mai e a lui (fără „cum ai cerut”). Mesajul pentru el apare doar la o ședință programată sau în așteptare, care n-a trecut încă.",
+        "„Ce e nou” la ceilalți utilizatori: schimbările ca aceasta (doar pentru tine) nu le mai deschid fereastra — află printr-un mesaj scurt, „Aplicația s-a actualizat”. În listă le apar doar ca „Actualizare nouă”, fără amănunte; mai multe la rând, într-un singur rând."
+    ],
+    scurt: null
+}, {
+    v: "v2.61.4.7",
+    titlu: "Ziua aleasă se aprinde",
+    puncte: [
+        "În calendar, ziua aleasă din bara de sus e acum cea mai luminoasă: chihlimbar plin, cu strălucire, pe ambele teme. Pe tema întunecată se stingea — fundalul trecea pe chihlimbar transparent, dar ziua și data rămâneau scrise închis, maro pe negru.",
+        "Ziua aleasă în care ai examen își păstrează chenarul mov, plin sau punctat.",
+        "Același lucru, reparat peste tot pe tema întunecată: în orice variantă aleasă (ora, zilele de lucru, filtrele), scrisul dinăuntru are acum culoarea variantei, nu maro închis."
+    ],
+    scurt: "Ziua aleasă în calendar se vede acum aprinsă și pe tema întunecată."
+}, {
     v: "v2.61.3.7",
     titlu: "Elevul spune când poate, toată săptămâna",
     puncte: [
@@ -15413,7 +15461,15 @@ function c3({
     let [iasDetaliat, iasPuneDetaliat] = (0, o.useState)(!0);
     if (!n) return null;
     let iasScurt = !iasProp || !iasDetaliat,
-        a = u3.filter(r => (!e || sS(r.v, e) > 0) && (!iasScurt || !!r.scurt));
+        a = u3.filter(r => !e || sS(r.v, e) > 0);
+    /* Pe scurt, schimbările doar pentru proprietar (reparații, potriviri de
+       funcționare) apar ca „Actualizare nouă”, fără amănunte; mai multe la
+       rând se strâng într-un singur rând. */
+    if (iasScurt) a = a.reduce((iasAcc, r) => {
+        let iasUltim = iasAcc[iasAcc.length - 1];
+        r.scurt ? iasAcc.push(r) : iasUltim && iasUltim.generic ? iasUltim.pana = r.v : iasAcc.push({ generic: !0, v: r.v, pana: "" });
+        return iasAcc
+    }, []);
     return o.default.createElement(oi, {
         open: n,
         onClose: t,
@@ -15439,7 +15495,7 @@ function c3({
     }, iasT))), a.length === 0 && o.default.createElement("p", {
         className: "text-sm text-slate-400 py-4 text-center"
     }, "Nimic nou de la ultima deschidere."), a.map(r => o.default.createElement(IasNoutate, {
-        key: r.v + (iasScurt ? "s" : ""),
+        key: r.v + (r.generic ? "g" : iasScurt ? "s" : ""),
         intrare: r,
         scurt: iasScurt
     })))
@@ -16002,9 +16058,12 @@ function y3() {
             }
             let F = JSON.parse(I);
             /* Ceilalți utilizatori văd „Ce e nou” singur doar dacă s-a schimbat
-               ceva care îi privește; schimbările doar pentru proprietar nu le
-               mai deschid fereastra. */
-            sS(ri, F.versiune) > 0 && ((_ && _.rol === "proprietar") || u3.some(r => r.scurt && sS(r.v, F.versiune) > 0)) && (X(F.versiune), C("noutati"))
+               ceva care îi privește. Când e doar o reparație sau o potrivire de
+               funcționare, află printr-un mesaj scurt că aplicația s-a
+               actualizat, fără să li se deschidă nimic. */
+            sS(ri, F.versiune) > 0 && ((_ && _.rol === "proprietar") || u3.some(r => r.scurt && sS(r.v, F.versiune) > 0)
+                ? (X(F.versiune), C("noutati"))
+                : (z(), setTimeout(() => Y(`Aplica\u021Bia s-a actualizat \xB7 ${ri}`), 1200)))
         } catch {}
     }, []), (0, o.useEffect)(() => {
         try {
@@ -16538,6 +16597,16 @@ function y3() {
                 }]
             }]
         })), Y("\u0218edin\u021B\u0103 programat\u0103."), ee = "created";
+        /* Ședința a trecut la alt elev: pentru cel nou e o programare, nu o
+           reprogramare; cel de dinainte află, dacă vrei, că ora nu mai e a lui. */
+        let iasDinainte = F === "edit" && V && V.studentId !== I.studentId ? n.students.find(x => x.id === V.studentId) : null;
+        iasDinainte && I.status !== "cancelled" && (ee = "created", te = null);
+        let iasUrmator = iasDinainte && iasDinainte.phone && !V.otherInstructor && (V.status === "scheduled" || V.status === "pending") && V.date >= Be() ? {
+            name: iasDinainte.name,
+            phone: iasDinainte.phone,
+            title: "Anun\u021Bi elevul de dinainte?",
+            message: yw("eliberata", iasDinainte, V, null, n.settings)
+        } : null;
         if (d({
                 open: !1,
                 mode: "create",
@@ -16555,10 +16624,11 @@ function y3() {
                     name: ue.name,
                     phone: ue.phone,
                     title: De[ee],
-                    message: yw(ee, ue, I, te, n.settings)
+                    message: yw(ee, ue, I, te, n.settings),
+                    urmator: iasUrmator
                 })
-            }
-        }
+            } else iasUrmator && v(iasUrmator)
+        } else iasUrmator && v(iasUrmator)
     }
 
     function me(I) {
@@ -17423,6 +17493,26 @@ function y3() {
           background-color:var(--accent-soft) !important; border-color:var(--accent-line) !important;
           color:var(--accent-ink) !important; box-shadow:0 0 20px -6px var(--glow) !important;
         }
+        /* Literele dinăuntrul variantei alese (ziua și data, ora, numele) au
+           culoarea ei. Altfel păstrau scrisul închis gândit pentru chihlimbarul
+           plin de pe lumină și ieșeau maro pe închis — „stinse”. */
+        [data-skin="dark"] .bg-slate-900.border-slate-900 *{ color:var(--accent-ink) !important; }
+        [data-skin="dark"] .bg-slate-900.border-slate-900 .bg-amber-400,
+        [data-skin="dark"] .bg-slate-900.border-slate-900 .bg-amber-500{ background-color:var(--accent-ink) !important; }
+
+        /* Ziua aleasă din bara de sus a calendarului e locul în care ești, deci
+           e cel mai luminos lucru din bară: chihlimbar plin, scris închis și o
+           strălucire în jur, pe ambele teme. Ziua cu examen își păstrează
+           chenarul mov (plin sau punctat, cum îl pune aplicația). */
+        [data-skin] button[data-ias-zi-aleasa].bg-slate-900.border-slate-900{
+          background-color:var(--accent) !important; border-color:var(--accent) !important;
+          box-shadow:inset 0 1px 0 rgba(255,255,255,.45), 0 0 0 1px color-mix(in srgb, var(--accent) 70%, #fff),
+            0 0 26px -4px var(--glow, rgba(240,144,11,.34)), 0 10px 22px -10px var(--accent) !important;
+        }
+        [data-skin] button[data-ias-zi-aleasa].bg-slate-900.border-slate-900,
+        [data-skin] button[data-ias-zi-aleasa].bg-slate-900.border-slate-900 *{ color:#2a1800 !important; }
+        [data-skin] button[data-ias-zi-aleasa].bg-slate-900.border-slate-900 .bg-amber-400{ background-color:#2a1800 !important; }
+        [data-skin] button[data-ias-zi-aleasa][data-ias-zi-examen].bg-slate-900.border-slate-900{ border-color:var(--violet) !important; }
         [data-skin] .bg-amber-500.rounded-full{
           box-shadow:0 0 30px -2px var(--glow), 0 14px 30px -10px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.45);
         }
@@ -17807,7 +17897,9 @@ function y3() {
         proprietar: Ct.rol === "proprietar"
     })), o.default.createElement(Nk, {
         prompt: g,
-        onClose: () => v(null)
+        /* Unele salvări au două mesaje (elevul nou și cel de dinainte): după
+           ce l-ai trimis pe primul sau ai zis „Mai târziu”, vine al doilea. */
+        onClose: () => v(g && g.urmator ? g.urmator : null)
     }), iasProgramPornit ? o.default.createElement(IasCereProgram, {
         elev: iasCerereProgram,
         setari: n.settings,
