@@ -1,5 +1,5 @@
 {
-  "actualizat": "2026-11-02",
+  "actualizat": "2026-12-01",
   "tipuri": {
     "vip": {
       "nume": "VIP",
@@ -33,7 +33,7 @@
       "cod": "IAS-4N9M-W2UL",
       "nume": "DV-CO-GJGS",
       "tip": "vip",
-      "pana": "2026-11-30",
+      "pana": "2026-12-31",
       "dispozitiv": "T1DS37SJQ"
     },
     {
