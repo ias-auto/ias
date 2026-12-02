@@ -9175,17 +9175,25 @@ function IasProgramElev({ elev: iasEl, poateCere: iasPoate, onCere: iasCere, onS
             E("p", { className: "text-xs text-slate-500 mt-0.5 mb-2" },
                 `Primit pe ${iasZiLuna(iasP.primit)}.`,
                 iasP.folosit ? ` Folosit \xEEn plan pe ${iasZiLuna(iasP.folosit)}.` : " C\xE2t timp nu-l folose\u0219ti, disponibilitatea de mai jos r\u0103m\xE2ne cum ai scris-o tu."),
+            /* Butoanele stau sus, înaintea listei. Cu multe zile marcate
+               diferit, lista e lungă, iar butoanele de sub ea ieșeau din ecran. */
+            iasP.folosit && !iasEl.programElevInainte ? null : E("div", { className: "grid grid-cols-2 gap-2 mb-3", "data-ias-program-butoane": "" },
+                iasP.folosit ? null : iasBtn("Folose\u0219te-l \xEEn plan", () => iasPuneIntreb(!0), !0),
+                iasEl.programElevInainte ? iasBtn("Revino la ce era", () => iasSchimba(iasRevinoLaProgram)) : null),
+            E("div", { className: "text-xs font-medium mb-1", style: { color: "var(--muted)" } }, "Ce a trimis"),
             E(IasProgramRanduri, { program: iasP }),
             iasP.mesaj ? E("p", { className: "text-xs text-slate-600 mb-2.5" }, "Elevul a mai scris: \u201E", iasP.mesaj, "\u201D") : null,
-            iasIntreb ? E("div", null,
-                E("p", { className: "text-xs text-slate-600 mb-1.5" }, "Dac\u0103 \xEEl folose\u0219ti, pe fi\u0219\u0103 se schimb\u0103 doar ce a spus elevul:"),
-                E(IasDiferenteProgram, { vechi: iasEl, nou: iasFolosesteProgram(iasEl) }),
-                E("div", { className: "grid grid-cols-2 gap-2" },
+            /* Confirmarea, într-o fereastră a ei: lista schimbărilor se
+               derulează, iar „Renunță" și „Da, folosește-l" stau jos, mereu la
+               vedere, oricât de lungă ar fi lista. */
+            iasIntreb ? E(oi, {
+                open: !0, onClose: () => iasPuneIntreb(!1), title: "Folose\u0219te-l \xEEn plan", layer: Wt.dialog,
+                footer: E("div", { className: "grid grid-cols-2 gap-2.5", "data-ias-program-confirma": "" },
                     iasBtn("Renun\u021B\u0103", () => iasPuneIntreb(!1)),
-                    iasBtn("Da, folose\u0219te-l", () => { iasSchimba(iasFolosesteProgram), iasPuneIntreb(!1) }, !0))) :
-            E("div", { className: "grid grid-cols-2 gap-2" },
-                iasP.folosit ? null : iasBtn("Folose\u0219te-l \xEEn plan", () => iasPuneIntreb(!0), !0),
-                iasEl.programElevInainte ? iasBtn("Revino la ce era", () => iasSchimba(iasRevinoLaProgram)) : null)) :
+                    iasBtn("Da, folose\u0219te-l", () => { iasSchimba(iasFolosesteProgram), iasPuneIntreb(!1) }, !0))
+            },
+                E("p", { className: "text-xs text-slate-600 mb-1.5" }, "Dac\u0103 \xEEl folose\u0219ti, pe fi\u0219\u0103 se schimb\u0103 doar ce a spus elevul:"),
+                E(IasDiferenteProgram, { vechi: iasEl, nou: iasFolosesteProgram(iasEl) })) : null) :
         E("p", { className: "text-xs text-slate-500 mt-0.5" },
             "Elevul prime\u0219te un link, alege pentru fiecare zi cum poate \u0219i \xEE\u021Bi trimite r\u0103spunsul pe WhatsApp. R\u0103spunsul st\u0103 aici deoparte \u0219i nu schimb\u0103 nimic p\xE2n\u0103 nu hot\u0103r\u0103\u0219ti tu."),
         E("div", { className: "grid grid-cols-2 gap-2 mt-3", style: { borderTop: iasP ? "1px solid var(--accent-line)" : "0", paddingTop: iasP ? 12 : 0 } },
@@ -9212,14 +9220,16 @@ function IasProgramElev({ elev: iasEl, poateCere: iasPoate, onCere: iasCere, onS
             iasR ? E("div", { className: "mt-2.5" },
                 iasAltul ? E("p", { className: "text-xs mb-2", style: { color: "var(--bad)" } },
                     "Aten\u021Bie: r\u0103spunsul a fost cerut din fi\u0219a altui elev.") : null,
-                E(IasProgramRanduri, { program: iasProgramElevNou(iasR) }),
+                /* Și aici butonul stă înaintea listei, ca să nu-l cauți. */
                 E("button", {
                     type: "button",
                     onClick: () => { iasSchimba(iasF => ({ ...iasF, programElev: iasProgramElevNou(iasR) })), iasPuneLipesc(!1), iasPuneText("") },
                     className: "w-full py-2.5 rounded-xl text-sm font-medium",
                     style: { background: "var(--accent)", color: "#3a2100" }
                 }, "P\u0103streaz\u0103-l pe fi\u0219\u0103"),
-                E("p", { className: "text-xs text-slate-500 mt-1.5" }, "Se pune deoparte, \xEEn c\u0103su\u021Ba asta. Disponibilitatea nu se schimb\u0103.")) : null) : null)
+                E("p", { className: "text-xs text-slate-500 mt-1.5 mb-2.5" }, "Se pune deoparte, \xEEn c\u0103su\u021Ba asta. Disponibilitatea nu se schimb\u0103."),
+                E("div", { className: "text-xs font-medium mb-1", style: { color: "var(--muted)" } }, "Ce a trimis"),
+                E(IasProgramRanduri, { program: iasProgramElevNou(iasR) })) : null) : null)
 }
 
 /* Cererea către elev: numărul tău (pe el vine răspunsul), mesajul, linkul. */
@@ -14856,6 +14866,16 @@ function sS(n, e) {
     return 0
 }
 var u3 = [{
+    v: "v2.62.5.7",
+    titlu: "Programul elevului, fără căutat butoane",
+    puncte: [
+        "În fișă, la „Programul trimis de elev”, „Folosește-l în plan” și „Revino la ce era” stau acum sus, imediat sub data primirii, înaintea listei. Cu multe zile marcate diferit, lista era lungă și butoanele ieșeau din ecran.",
+        "Confirmarea se deschide într-o fereastră a ei: lista cu ce se schimbă se derulează, iar „Renunță” și „Da, folosește-l” stau jos, mereu la vedere.",
+        "La „Lipește răspunsul”, „Păstrează-l pe fișă” stă imediat sub căsuța în care lipești, iar lista cu ce a trimis elevul vine după.",
+        "Mesajele scurte de jos („Elev actualizat”, „Ședință programată” și toate celelalte — vin din același loc) se văd acum pe tema de zi: sticlă bleumarin cu scris alb. Înainte erau scris alb pe sticlă aproape albă. Pe tema întunecată rămân cum erau."
+    ],
+    scurt: null
+}, {
     v: "v2.62.4.7",
     titlu: "Ședința trecută la alt elev",
     puncte: [
@@ -17578,6 +17598,14 @@ function y3() {
           background-color:var(--ias-pan) !important;
           -webkit-backdrop-filter:blur(20px) saturate(1.5); backdrop-filter:blur(20px) saturate(1.5);
           box-shadow:0 0 0 1px var(--ias-muchie), 0 18px 44px -12px rgba(0,0,0,.55);
+        }
+        /* Pe tema de zi sticla mesajului ieșea aproape albă, iar scrisul tot
+           alb: „Elev actualizat" nu se vedea. Pe lumină mesajul e sticlă
+           închisă, bleumarin, cu scris alb — iese în față din tot ce e aprins. */
+        [data-skin="light"] .fixed.rounded-full.bg-slate-900{
+          background-color:rgba(15,29,49,.90) !important;
+          color:#fff !important;
+          box-shadow:0 0 0 1px rgba(255,255,255,.24), 0 16px 36px -12px rgba(12,26,43,.55);
         }
         [data-skin] .raport-overlay{ background-color:var(--ias-plin) !important; }
 
