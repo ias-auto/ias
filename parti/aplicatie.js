@@ -6415,6 +6415,478 @@ function nS({
     }, a.name)))
 }
 
+/* ============== ELEVII TĂI — STATISTICA ==============
+   Atingi cardul cu numărul de elevi de pe Acasă și se deschide statistica lor,
+   în patru priviri: inelul cu toată școala ta pe grupe — aceleași grupe ca în
+   Elevi —, drumul spre permis cu borne kilometrice pe margine, vitezometrele
+   examenelor și anul tău, lună de lună. Atingi o grupă sau o bornă și vezi cine
+   e acolo; atingi un nume și fișa lui se deschide peste statistică — o închizi
+   și ești tot aici. */
+
+/* Grupa elevului, ca în lista din Elevi. Promovatul rămâne promovat chiar dacă
+   a mai rămas bifat „în așteptare" de la examenul de dinainte. */
+function iasGrupaElev(x) {
+    if (!x) return "";
+    if (x.withdrawn) return "retrasi";
+    if (x.examResult === "promovat") return "promovati";
+    if (ho(x)) return "asteptare";
+    return "activi"
+}
+
+/* Etapa pe drumul spre permis. Cine vine la perfecționare are deja permis, iar
+   cel retras a ieșit de pe drum: niciunul n-are etapă. */
+function iasEtapaElev(x) {
+    if (!x || x.withdrawn || x.perfectionare) return "";
+    if (x.examResult === "promovat") return "permis";
+    if (ho(x)) return "asteptare";
+    if ((x.examDate || "").trim()) return "traseu";
+    if (x.theoryExamResult === "promovat") return "teoretic";
+    if ((x.theoryExamDate || "").trim()) return "sala";
+    return "invata"
+}
+
+/* Ziua în care a luat permisul: examenul practic promovat din istoric, altfel
+   data examenului de pe fișă. */
+function iasZiPermis(x) {
+    let ale = (Array.isArray(x.examIstoric) ? x.examIstoric : [])
+        .filter(y => y && y.fel === "practic" && y.rezultat === "promovat" && y.data).map(y => y.data).sort();
+    return ale.length ? ale[ale.length - 1] : (x.examDate || "")
+}
+
+/* Câte susțineri are la un fel de examen: cifra de pe fișă, dar nu mai puțin
+   decât arată istoricul și rezultatul trecut pe ea. */
+function iasSustineri(x, fel) {
+    if (fel === "teoretic") {
+        let r = x.theoryExamResult;
+        return Math.max(Number(x.theoryExamAttempts) || 0, r === "promovat" || r === "respins" ? 1 : 0)
+    }
+    let ist = (Array.isArray(x.examIstoric) ? x.examIstoric : [])
+        .filter(y => y && y.fel === "practic" && (y.rezultat === "promovat" || y.rezultat === "respins")).length;
+    return Math.max(Number(x.examAttempts) || 0, ist, x.examResult === "promovat" || x.examResult === "respins" ? 1 : 0)
+}
+
+/* Toate cifrele ferestrei, dintr-o singură trecere prin elevi. */
+function iasStatisticaElevi(elevi, azi) {
+    let L = elevi || [],
+        grupe = { activi: [], asteptare: [], promovati: [], retrasi: [] },
+        etape = { invata: [], sala: [], teoretic: [], traseu: [], asteptare: [], permis: [] };
+    L.forEach(x => {
+        let g = iasGrupaElev(x), e = iasEtapaElev(x);
+        g && grupe[g].push(x);
+        e && etape[e].push(x)
+    });
+    let examen = fel => {
+        let sus = 0, prom = 0, prima = 0;
+        L.filter(x => !x.perfectionare).forEach(x => {
+            let s = iasSustineri(x, fel),
+                p = fel === "teoretic" ? x.theoryExamResult === "promovat" : x.examResult === "promovat";
+            sus += s;
+            if (p) { prom++; s <= 1 && prima++ }
+        });
+        return { sustineri: sus, promovati: prom, prima, rata: sus ? Math.min(1, prom / sus) : null }
+    };
+    /* Ultimele douăsprezece luni, cu luna asta la capăt. */
+    let [an, luna] = (azi || Be()).split("-").map(Number), luni = [], dupa = {};
+    for (let i = 11; i >= 0; i--) {
+        let d = new Date(an, luna - 1 - i, 1),
+            m = { cheie: d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"), an: d.getFullYear(), luna: d.getMonth(), inscrisi: 0, promovati: 0 };
+        luni.push(m);
+        dupa[m.cheie] = m
+    }
+    L.forEach(x => {
+        let i = (x.enrollDate || "").slice(0, 7);
+        dupa[i] && dupa[i].inscrisi++;
+        if (x.examResult === "promovat") {
+            let p = iasZiPermis(x).slice(0, 7);
+            dupa[p] && dupa[p].promovati++
+        }
+    });
+    return {
+        total: L.length, grupe, etape,
+        perf: grupe.activi.filter(x => x.perfectionare).length,
+        teoretic: examen("teoretic"), practic: examen("practic"), luni
+    }
+}
+
+var IAS_GRUPE = [
+    { id: "activi", nume: "Activi", cul: "var(--accent)" },
+    { id: "asteptare", nume: "În așteptare", cul: "var(--violet)" },
+    { id: "promovati", nume: "Promovați", cul: "var(--ok)" },
+    { id: "retrasi", nume: "Retrași", cul: "var(--faint)" }
+];
+var IAS_ETAPE = [
+    { id: "invata", nume: "Învață pentru sală", cul: "var(--accent)" },
+    { id: "sala", nume: "Programați la sală", cul: "var(--accent)" },
+    { id: "teoretic", nume: "Teoretic luat", cul: "var(--accent)" },
+    { id: "traseu", nume: "Programați la traseu", cul: "var(--accent)" },
+    { id: "asteptare", nume: "În așteptare după examen", cul: "var(--violet)" },
+    { id: "permis", nume: "Au permis", cul: "var(--ok)" }
+];
+
+function iasInitiale(x) {
+    let p = (x.firstName || "").trim(), f = (x.lastName || "").trim();
+    if (!p && !f) {
+        let b = (x.name || "").trim().split(/\s+/);
+        f = b[0] || "";
+        p = b.length > 1 ? b[b.length - 1] : ""
+    }
+    return ((p[0] || "") + (f[0] || "")).toUpperCase() || "?"
+}
+
+/* Data pe scurt, pentru rândul de sub nume: „11 noi”, cu anul doar dacă nu
+   e anul ăsta — altfel rândul se tăia. */
+function iasDataScurta(iso) {
+    if (!iso) return "";
+    let d = Ue(iso), t = d.getDate() + " " + yo[d.getMonth()].slice(0, 3);
+    return d.getFullYear() === Ue(Be()).getFullYear() ? t : t + " " + d.getFullYear()
+}
+
+/* Un rând scurt despre elev, sub numele lui din listă. */
+function iasDespreElev(x, n) {
+    if (x.withdrawn) return x.enrollDate ? `înscris pe ${iasDataScurta(x.enrollDate)}` : "retras";
+    if (x.perfectionare) return `perfecționare · ${S0(n.sessions, x.id)} ședințe făcute`;
+    let e = iasEtapaElev(x);
+    if (e === "permis") {
+        let d = iasZiPermis(x), s = iasSustineri(x, "practic");
+        return (d ? `permis pe ${iasDataScurta(d)}` : "promovat") + (s > 1 ? ` · a ${s}-a încercare` : " · din prima")
+    }
+    if (e === "asteptare") {
+        let r = Dw(x).ramase;
+        return r > 0 ? `adeverința peste ${r} ${r === 1 ? "zi" : "zile"}` : "poate primi adeverința"
+    }
+    if (e === "traseu") return `traseu · ${fo(x.examDate)}`;
+    if (e === "teoretic") return `teoretic luat · ${S0(n.sessions, x.id)} ședințe făcute`;
+    if (e === "sala") return `sală · ${fo(x.theoryExamDate)}`;
+    let f = S0(n.sessions, x.id);
+    return (iasAsteaptaSala(x, n.sessions, n.settings) ? "gata de teoretic · " : "") + `${f} ${f === 1 ? "ședință făcută" : "ședințe făcute"}`
+}
+
+/* Borna kilometrică de pe marginea drumului: albă, cu capul roșu, ca pe
+   drumurile naționale. Pe ea, în loc de kilometru, câți elevi sunt acolo. */
+function IasBorna({ numar: iasN }) {
+    let E = o.default.createElement, t = String(iasN);
+    return E("svg", { width: 30, height: 40, viewBox: "0 0 30 40", "aria-hidden": "true", style: { display: "block", filter: "drop-shadow(0 2px 3px rgba(0,0,0,.35))" } },
+        E("path", { d: "M3.5 39.5 V15 A11.5 11.5 0 0 1 26.5 15 V39.5 Z", fill: "#f7f8fa", stroke: "rgba(10,20,35,.35)", strokeWidth: 1 }),
+        E("path", { d: "M4 17 V15 A11 11 0 0 1 26 15 V17 Z", fill: "#d0342c" }),
+        E("text", {
+            x: 15, y: 33, textAnchor: "middle", fill: "#141c28",
+            style: { fontSize: t.length > 2 ? 9.5 : t.length > 1 ? 12 : 13.5, fontWeight: 800, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace" }
+        }, t))
+}
+
+/* Vitezometrul unui fel de examen: acul arată cât la sută din susțineri s-au
+   încheiat cu „promovat". Verde de la 70%, chihlimbariu de la 40%, altfel roșu. */
+function IasVitezometru({ titlu: iasTitlu, date: d, pornit: iasPornit }) {
+    let E = o.default.createElement, cx = 70, cy = 70, r = 56, arc = Math.PI * r,
+        rata = d.rata, val = rata == null ? 0 : rata,
+        cul = rata == null ? "var(--faint)" : rata >= .7 ? "var(--ok)" : rata >= .4 ? "var(--accent)" : "var(--bad)",
+        semi = `M${cx - r} ${cy} A${r} ${r} 0 0 1 ${cx + r} ${cy}`,
+        liniute = [];
+    for (let i = 0; i <= 10; i++) {
+        let a = Math.PI - i / 10 * Math.PI, mare = i % 5 === 0, r1 = r - 10, r2 = r - (mare ? 18 : 14);
+        liniute.push(E("line", {
+            key: i, x1: cx + r1 * Math.cos(a), y1: cy - r1 * Math.sin(a), x2: cx + r2 * Math.cos(a), y2: cy - r2 * Math.sin(a),
+            stroke: "var(--muted-2)", strokeWidth: mare ? 1.6 : 1, strokeLinecap: "round", opacity: mare ? .9 : .55
+        }))
+    }
+    return E("div", {
+        className: "bg-white rounded-xl border border-slate-200 px-3 pt-3 pb-3 text-center",
+        "data-ias-stat-examen": iasTitlu.toLowerCase()
+    },
+        E("div", { className: "text-xs font-medium", style: { color: "var(--text-2)" } }, iasTitlu),
+        E("svg", { viewBox: "0 0 140 78", width: "100%", style: { maxWidth: 150, display: "block", margin: "4px auto 0", overflow: "visible" } },
+            E("path", { d: semi, fill: "none", stroke: "var(--track)", strokeWidth: 8 }),
+            E("path", {
+                d: semi, fill: "none", stroke: cul, strokeWidth: 8,
+                strokeDasharray: `${arc * (iasPornit ? val : 0)} ${arc + 1}`,
+                style: { transition: "stroke-dasharray 1.2s cubic-bezier(.2,.8,.2,1) .2s" }
+            }),
+            liniute,
+            E("g", {
+                style: {
+                    transform: `rotate(${(iasPornit ? val : 0) * 180}deg)`, transformOrigin: `${cx}px ${cy}px`,
+                    transition: "transform 1.2s cubic-bezier(.2,.9,.25,1.15) .2s"
+                }
+            }, E("line", { x1: cx, y1: cy, x2: cx - (r - 20), y2: cy, stroke: "var(--text)", strokeWidth: 2.6, strokeLinecap: "round" })),
+            E("circle", { cx, cy, r: 6, fill: "var(--text)" }),
+            E("circle", { cx, cy, r: 2.4, fill: cul })),
+        E("div", { className: "font-mono-time font-semibold", style: { fontSize: 24, lineHeight: 1.15, marginTop: 4, color: "var(--text)" }, "data-ias-stat-rata": "" },
+            rata == null ? "—" : Math.round(rata * 100) + "%"),
+        E("div", { className: "text-xs", style: { color: "var(--muted-2)" } }, rata == null ? "nicio susținere încă" : "promovare"),
+        rata == null ? null : E("div", { className: "text-xs mt-2", style: { color: "var(--muted)", lineHeight: 1.45 } },
+            `${d.promovati} ${d.promovati === 1 ? "promovat" : "promovați"} din ${d.sustineri} ${d.sustineri === 1 ? "susținere" : "susțineri"}`,
+            E("br"),
+            E("b", { style: { color: "var(--text-2)", fontWeight: 600 } }, d.prima), " din prima"))
+}
+
+/* Anul tău: câți s-au înscris și câți au luat permisul, lună de lună, pe
+   ultimele douăsprezece luni. Luna asta e la capăt, scrisă cu chihlimbariu. */
+function IasAnulElevilor({ luni: iasLuni, pornit: iasPornit }) {
+    let E = o.default.createElement, H = 92,
+        max = Math.max(1, ...iasLuni.map(m => Math.max(m.inscrisi, m.promovati))),
+        totI = iasLuni.reduce((s, m) => s + m.inscrisi, 0),
+        totP = iasLuni.reduce((s, m) => s + m.promovati, 0),
+        /* Cifra de deasupra barei se scrie cu cerneala culorii — chihlimbariul
+           deschis nu se citea pe sticla albă a temei de zi. */
+        bara = (v, cul, intarziere, cerneala) => E("div", {
+            style: { display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-end", height: "100%", width: 8 }
+        },
+            v ? E("span", {
+                className: "font-mono-time",
+                style: { fontSize: 9, lineHeight: 1, color: cerneala || cul, marginBottom: 3, fontWeight: 700, opacity: iasPornit ? 1 : 0, transition: `opacity .3s ${intarziere + .6}s` }
+            }, v) : null,
+            E("span", {
+                style: {
+                    display: "block", width: 8, borderRadius: "4px 4px 1px 1px", background: cul, opacity: v ? 1 : .22,
+                    height: iasPornit ? (v ? Math.max(5, v / max * H) : 2) : 2,
+                    transition: `height .8s cubic-bezier(.2,.8,.2,1) ${intarziere}s`
+                }
+            }));
+    return E("div", { className: "bg-white rounded-xl border border-slate-200 px-3 pt-3.5 pb-3", "data-ias-stat-an": "" },
+        E("div", { style: { display: "flex", alignItems: "flex-end", height: H + 16, borderBottom: "1px solid var(--line)" } },
+            iasLuni.map((m, i) => E("div", { key: m.cheie, style: { flex: 1, display: "flex", justifyContent: "center", gap: 2, height: "100%", alignItems: "flex-end" }, "data-ias-stat-luna": m.cheie },
+                bara(m.inscrisi, "var(--accent)", i * .04, "var(--accent-ink)"), bara(m.promovati, "var(--ok)", i * .04 + .03)))),
+        E("div", { style: { display: "flex", marginTop: 5 } },
+            iasLuni.map((m, i) => E("div", {
+                key: m.cheie, style: { flex: 1, textAlign: "center", fontSize: 10, lineHeight: 1.25, color: i === iasLuni.length - 1 ? "var(--accent-ink)" : "var(--muted-2)", fontWeight: i === iasLuni.length - 1 ? 700 : 400 }
+            }, yo[m.luna].slice(0, 3), E("br"), E("span", { style: { fontSize: 8.5 } }, m.luna === 0 || i === 0 ? String(m.an) : " ")))),
+        E("div", { className: "flex items-center flex-wrap text-xs mt-3", style: { gap: "4px 14px", color: "var(--muted)" } },
+            E("span", { className: "inline-flex items-center gap-1.5" }, E("span", { style: { width: 8, height: 8, borderRadius: 2, background: "var(--accent)" } }),
+                E("b", { style: { color: "var(--text)", fontWeight: 600 } }, totI), totI === 1 ? " înscris" : " înscriși"),
+            E("span", { className: "inline-flex items-center gap-1.5" }, E("span", { style: { width: 8, height: 8, borderRadius: 2, background: "var(--ok)" } }),
+                E("b", { style: { color: "var(--text)", fontWeight: 600 } }, totP), " cu permis"),
+            E("span", { style: { color: "var(--muted-2)" } }, "în ultimele 12 luni")))
+}
+
+/* În ce ordine stau elevii în listă: cine e mai aproape de ce urmează, sus.
+   Promovații, ca o cronică — cel mai proaspăt permis întâi; în așteptare, cel
+   care primește adeverința primul; la sală și la traseu, după data
+   examenului; restul, după nume. */
+function iasOrdineStat(L, fel) {
+    let nume = (a, b) => (a.name || "").localeCompare(b.name || "", "ro"),
+        cheie = fel === "promovati" || fel === "permis" ? x => iasZiPermis(x) :
+            fel === "asteptare" ? x => String(1e3 + Dw(x).ramase) :
+            fel === "sala" ? x => x.theoryExamDate || "9" :
+            fel === "traseu" ? x => x.examDate || "9" : null;
+    return L.slice().sort((a, b) => {
+        if (!cheie) return nume(a, b);
+        let x = cheie(a), y = cheie(b);
+        if (x !== y) return fel === "promovati" || fel === "permis" ? (y || "").localeCompare(x || "") : (x || "").localeCompare(y || "");
+        return nume(a, b)
+    })
+}
+
+/* Lista elevilor dintr-o grupă sau de la o bornă. Atingi și se deschide fișa. */
+function IasListaStat({ elevi: iasL, fel: iasFel, n, cul: iasCul, onFisa: iasFisa }) {
+    let E = o.default.createElement;
+    if (!iasL.length) return E("div", { className: "text-xs text-center py-3", style: { color: "var(--muted-2)" } }, "Niciun elev aici.");
+    return E("div", { "data-ias-stat-lista": "", style: { display: "flex", flexDirection: "column", gap: 6 } },
+        iasOrdineStat(iasL, iasFel).map(x => E("button", {
+            key: x.id, onClick: () => iasFisa(x.id), "data-ias-stat-elev": x.id,
+            className: "w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-left",
+            style: { background: "var(--surface-2)", border: "1px solid var(--line)" }
+        },
+            E("span", {
+                className: "shrink-0 flex items-center justify-center font-semibold",
+                style: { width: 30, height: 30, borderRadius: 99, fontSize: 11, background: `color-mix(in srgb, ${iasCul} 18%, transparent)`, color: "var(--text)", border: `1px solid color-mix(in srgb, ${iasCul} 45%, transparent)` }
+            }, iasInitiale(x)),
+            E("span", { className: "flex-1 min-w-0" },
+                E("span", { className: "block text-sm truncate", style: { color: "var(--text)" } }, x.name),
+                E("span", { className: "block text-xs truncate", style: { color: "var(--muted-2)" } }, iasDespreElev(x, n))),
+            E(un, { size: 15, className: "shrink-0", style: { color: "var(--muted-2)" } }))))
+}
+
+/* Inelul: toată școala ta, pe grupe. În mijloc, totalul — sau grupa aleasă. */
+function IasInelElevi({ S, aleasa: iasAleasa, onAlege: iasAlege, pornit: iasPornit }) {
+    let E = o.default.createElement, D = 200, gros = 20, r = (D - gros) / 2 - 4, C = 2 * Math.PI * r,
+        tot = S.total, cu = IAS_GRUPE.filter(g => S.grupe[g.id].length > 0), gol = cu.length > 1 ? 4 : 0, poz = 0;
+    let arce = cu.map((g, i) => {
+        let k = S.grupe[g.id].length, lung = C * k / tot, start = poz, sel = iasAleasa === g.id;
+        poz += lung;
+        return E("circle", {
+            key: g.id, cx: D / 2, cy: D / 2, r, fill: "none", stroke: g.cul, strokeWidth: sel ? gros + 6 : gros,
+            strokeDasharray: `${iasPornit ? Math.max(.6, lung - gol) : 0} ${C}`, strokeDashoffset: -(start + gol / 2),
+            opacity: iasAleasa && !sel ? .2 : 1, "data-ias-stat-arc": g.id,
+            onClick: () => iasAlege(sel ? null : g.id),
+            style: { cursor: "pointer", transition: `stroke-dasharray 1s cubic-bezier(.2,.8,.2,1) ${.1 + i * .12}s, opacity .25s, stroke-width .25s` }
+        })
+    });
+    let g = iasAleasa ? IAS_GRUPE.find(x => x.id === iasAleasa) : null,
+        k = g ? S.grupe[g.id].length : tot;
+    return E("div", { style: { position: "relative", width: D, height: D, margin: "0 auto" }, "data-ias-stat-inel": "" },
+        E("svg", { width: D, height: D, viewBox: `0 0 ${D} ${D}`, style: { display: "block", transform: "rotate(-90deg)", overflow: "visible" } },
+            E("circle", { cx: D / 2, cy: D / 2, r, fill: "none", stroke: "var(--track)", strokeWidth: gros }),
+            arce),
+        E("div", { style: { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", pointerEvents: "none" } },
+            E("div", { className: "font-mono-time font-semibold", "data-ias-stat-centru": "", style: { fontSize: 44, lineHeight: 1, color: g ? g.cul : "var(--text)", transition: "color .25s" } }, k),
+            E("div", { className: "text-xs", style: { color: "var(--muted)", marginTop: 6 } }, g ? g.nume.toLowerCase() : k === 1 ? "elev" : "elevi"),
+            E("div", { className: "text-xs font-mono-time", style: { color: "var(--muted-2)", marginTop: 2 } },
+                g ? (tot ? Math.round(k / tot * 100) : 0) + "% din total" : `${S.grupe.activi.length} activi`)))
+}
+
+/* Drumul spre permis: un drum care coboară, cu o bornă la fiecare etapă. */
+function IasDrumPermis({ S, n, aleasa: iasAleasa, onAlege: iasAlege, onFisa: iasFisa, pornit: iasPornit }) {
+    let E = o.default.createElement, ASFALT = "#343f4d",
+        max = Math.max(1, ...IAS_ETAPE.map(e => S.etape[e.id].length)),
+        peDrum = IAS_ETAPE.reduce((s, e) => s + S.etape[e.id].length, 0),
+        azi = Be(),
+        primul = (L, camp) => L.map(x => x[camp]).filter(d => d && d >= azi).sort()[0],
+        bucata = (sus, jos) => E("span", {
+            "aria-hidden": "true",
+            style: {
+                position: "absolute", left: 18, width: 30, top: sus ? 6 : 0, bottom: jos ? 0 : 0, background: ASFALT,
+                boxShadow: "inset 2px 0 0 rgba(255,255,255,.6), inset -2px 0 0 rgba(255,255,255,.6)",
+                borderRadius: sus ? "12px 12px 0 0" : 0
+            }
+        }, E("span", {
+            "data-ias-drum-linie": "",
+            style: { position: "absolute", top: sus ? 26 : 0, bottom: 0, left: 13.5, width: 3, backgroundImage: "linear-gradient(to bottom, var(--accent) 0 9px, transparent 9px 18px)", backgroundSize: "3px 18px" }
+        })),
+        sub = id => {
+            let L = S.etape[id];
+            if (id === "invata") {
+                let k = L.filter(x => iasAsteaptaSala(x, n.sessions, n.settings) > 0).length;
+                return k ? (k === 1 ? "unul e gata de teoretic" : `${k} sunt gata de teoretic`) : "fac ședințe și învață legislația"
+            }
+            if (id === "sala") { let d = primul(L, "theoryExamDate"); return d ? `primul la sală: ${iasZiScurt(d)}` : "au data la teoretic" }
+            if (id === "teoretic") return "se pregătesc de traseu";
+            if (id === "traseu") { let d = primul(L, "examDate"); return d ? `primul la traseu: ${iasZiScurt(d)}` : "au data la practic" }
+            if (id === "asteptare") {
+                if (!L.length) return "după un traseu picat";
+                let r = Math.min(...L.map(x => Dw(x).ramase));
+                return r > 0 ? `prima adeverință peste ${r} ${r === 1 ? "zi" : "zile"}` : "pot primi adeverința"
+            }
+            let p = L.filter(x => iasSustineri(x, "practic") <= 1).length;
+            return L.length ? `${p} din prima încercare` : "linia de sosire"
+        };
+    return E("div", { "data-ias-stat-drum": "" },
+        /* Capătul de sus: mașina pornește. */
+        E("div", { className: "flex items-center", style: { height: 42 } },
+            E("span", { style: { position: "relative", width: 66, alignSelf: "stretch", flexShrink: 0 } },
+                bucata(!0, !1),
+                E("span", { style: { position: "absolute", left: 18, width: 30, top: 9, display: "flex", justifyContent: "center", color: "#fff" } }, E(ar, { size: 17 }))),
+            E("span", { className: "text-xs", style: { color: "var(--muted-2)" } },
+                peDrum ? `${peDrum} ${peDrum === 1 ? "elev" : "elevi"} pe drum` : "Niciun elev pe drum încă")),
+        IAS_ETAPE.map((et, i) => {
+            let L = S.etape[et.id], k = L.length, desc = iasAleasa === et.id;
+            return E("div", { key: et.id, className: "flex", style: { position: "relative" }, "data-ias-stat-borna": et.id },
+                E("span", { style: { position: "relative", width: 66, flexShrink: 0 } },
+                    bucata(!1, !1),
+                    E("span", {
+                        style: {
+                            position: "absolute", left: 18, width: 30, top: 8, display: "flex", justifyContent: "center",
+                            opacity: k ? 1 : .5, transform: iasPornit ? "none" : "translateY(8px) scale(.8)",
+                            transition: `transform .5s cubic-bezier(.2,.9,.3,1.3) ${.15 + i * .08}s`
+                        }
+                    }, E(IasBorna, { numar: k }))),
+                E("div", { className: "flex-1 min-w-0", style: { paddingTop: 9, paddingBottom: 14 } },
+                    E("button", {
+                        onClick: () => k && iasAlege(desc ? null : et.id),
+                        "data-ias-stat-etapa": et.id, "aria-expanded": desc ? "true" : "false",
+                        className: "w-full text-left", style: { cursor: k ? "pointer" : "default" }
+                    },
+                        E("span", { className: "flex items-center gap-2" },
+                            E("span", { className: "text-sm font-semibold flex-1 min-w-0 truncate", style: { color: k ? "var(--text)" : "var(--muted-2)" } }, et.nume),
+                            k ? E(un, { size: 15, className: "shrink-0", style: { color: "var(--muted-2)", transform: desc ? "rotate(90deg)" : "none", transition: "transform .2s" } }) : null),
+                        E("span", { className: "block text-xs", style: { color: "var(--muted-2)", marginTop: 1 } }, sub(et.id)),
+                        E("span", { style: { display: "block", height: 5, borderRadius: 99, background: "var(--track)", marginTop: 7, overflow: "hidden" } },
+                            E("span", {
+                                style: {
+                                    display: "block", height: "100%", borderRadius: 99, background: et.cul,
+                                    width: iasPornit ? `${k / max * 100}%` : 0, transition: `width .9s cubic-bezier(.2,.8,.2,1) ${.25 + i * .08}s`
+                                }
+                            })),
+                        k ? E("span", { className: "flex items-center", style: { marginTop: 7 } },
+                            L.slice(0, 6).map((x, j) => E("span", {
+                                key: x.id, title: x.name,
+                                className: "shrink-0 flex items-center justify-center font-semibold",
+                                style: {
+                                    width: 24, height: 24, borderRadius: 99, fontSize: 9.5, marginLeft: j ? -6 : 0,
+                                    background: `color-mix(in srgb, ${et.cul} 22%, var(--surface))`, color: "var(--text)",
+                                    border: "2px solid var(--surface)"
+                                }
+                            }, iasInitiale(x))),
+                            k > 6 ? E("span", { className: "text-xs font-mono-time", style: { color: "var(--muted-2)", marginLeft: 6 } }, `+${k - 6}`) : null) : null),
+                    desc ? E("div", { style: { marginTop: 10 } }, E(IasListaStat, { elevi: L, fel: et.id, n, cul: et.cul, onFisa: iasFisa })) : null))
+        }),
+        /* Capătul de jos: linia de sosire, în carouri. */
+        E("div", { className: "flex", style: { height: 16 } },
+            E("span", { style: { position: "relative", width: 66, flexShrink: 0 } },
+                E("span", {
+                    "aria-hidden": "true",
+                    style: {
+                        position: "absolute", left: 18, width: 30, top: 0, height: 14, borderRadius: "0 0 4px 4px",
+                        backgroundImage: "repeating-conic-gradient(#1b2330 0 25%, #f4f6f9 0 50%)", backgroundSize: "10px 10px",
+                        boxShadow: "inset 0 0 0 1px rgba(0,0,0,.25)"
+                    }
+                }))),
+        S.perf || S.grupe.retrasi.length ? E("p", { className: "text-xs", style: { color: "var(--muted-2)", marginTop: 10 } },
+            [S.perf ? `${S.perf} la perfecționare — au deja permis` : "", S.grupe.retrasi.length ? `${S.grupe.retrasi.length} ${S.grupe.retrasi.length === 1 ? "retras" : "retrași"}` : ""].filter(Boolean).join(" · "),
+            " — nu sunt pe drum.") : null)
+}
+
+/* Fereastra. */
+function IasElevii({ open: iasDeschis, data: n, onClose: iasInchide, onOpenStudent: iasFisa }) {
+    let E = o.default.createElement,
+        [iasPornit, iasPorneste] = (0, o.useState)(!1),
+        [iasGrupa, iasAlegeGrupa] = (0, o.useState)(null),
+        [iasEtapa, iasAlegeEtapa] = (0, o.useState)(null);
+    (0, o.useEffect)(() => {
+        if (!iasDeschis) { iasPorneste(!1); iasAlegeGrupa(null); iasAlegeEtapa(null); return }
+        let t = setTimeout(() => iasPorneste(!0), 80);
+        return () => clearTimeout(t)
+    }, [iasDeschis]);
+    if (!iasDeschis) return null;
+    let S = iasStatisticaElevi(n.students, Be()),
+        titlu = (t, extra) => E("div", { className: "flex items-baseline justify-between gap-2 mb-2.5" },
+            E("div", { className: "text-xs font-medium text-slate-400 uppercase tracking-wide" }, t),
+            extra ? E("div", { className: "text-xs", style: { color: "var(--muted-2)" } }, extra) : null),
+        g = iasGrupa ? IAS_GRUPE.find(x => x.id === iasGrupa) : null;
+    return E(oi, { open: !0, onClose: iasInchide, title: "Elevii tăi" },
+        E("div", { "data-ias-statistica": "" },
+            S.total === 0 ? E("div", { className: "text-center py-10 text-sm", style: { color: "var(--muted)" } },
+                "Niciun elev încă. Când adaugi elevi, aici vezi cum stă toată școala ta.") :
+            E(o.default.Fragment, null,
+                /* 1. Inelul */
+                E("div", { className: "bg-white rounded-xl border border-slate-200 px-3.5 pt-4 pb-3.5 mb-5" },
+                    E(IasInelElevi, { S, aleasa: iasGrupa, onAlege: iasAlegeGrupa, pornit: iasPornit }),
+                    E("div", { className: "grid grid-cols-2 gap-2", style: { marginTop: 16 } },
+                        IAS_GRUPE.map(x => {
+                            let k = S.grupe[x.id].length, sel = iasGrupa === x.id,
+                                sub = x.id === "activi" ? (S.perf ? `${S.perf} la perfecționare` : "în curs") :
+                                    x.id === "asteptare" ? "după examen" : x.id === "promovati" ? "au permis" : "au renunțat";
+                            return E("button", {
+                                key: x.id, onClick: () => iasAlegeGrupa(sel ? null : x.id), "data-ias-stat-grupa": x.id, "aria-pressed": sel ? "true" : "false",
+                                className: "text-left rounded-xl px-3 py-2.5",
+                                style: {
+                                    background: sel ? `color-mix(in srgb, ${x.cul} 14%, transparent)` : "var(--surface-2)",
+                                    border: `1px solid ${sel ? x.cul : "var(--line)"}`, transition: "background .2s, border-color .2s"
+                                }
+                            },
+                                E("span", { className: "flex items-center gap-1.5" },
+                                    E("span", { className: "shrink-0", style: { width: 9, height: 9, borderRadius: 99, background: x.cul } }),
+                                    E("span", { className: "text-xs font-medium flex-1 min-w-0 truncate", style: { color: "var(--text-2)" } }, x.nume),
+                                    E("span", { className: "font-mono-time font-semibold", style: { fontSize: 16, color: "var(--text)" } }, k)),
+                                /* Procentul întâi, apoi lămurirea; rândul se poate rupe în
+                                   două, ca să nu se taie „3 la perfecționare". */
+                                E("span", { className: "block text-xs", style: { color: "var(--muted)", marginTop: 2, lineHeight: 1.3 } },
+                                    E("span", { className: "font-mono-time" }, S.total ? Math.round(k / S.total * 100) : 0, "%"), " · ", sub))
+                        })),
+                    g ? E("div", { style: { marginTop: 12 } }, E(IasListaStat, { elevi: S.grupe[g.id], fel: g.id, n, cul: g.cul, onFisa: iasFisa })) : null),
+                /* 2. Drumul spre permis */
+                titlu("Drumul spre permis", "atinge o bornă"),
+                E("div", { className: "bg-white rounded-xl border border-slate-200 px-2.5 pt-2.5 pb-3 mb-5" },
+                    E(IasDrumPermis, { S, n, aleasa: iasEtapa, onAlege: iasAlegeEtapa, onFisa: iasFisa, pornit: iasPornit })),
+                /* 3. Examenele */
+                titlu("La examene", "din toate susținerile"),
+                E("div", { className: "grid grid-cols-2 gap-2 mb-5" },
+                    E(IasVitezometru, { titlu: "Teoretic", date: S.teoretic, pornit: iasPornit }),
+                    E(IasVitezometru, { titlu: "Practic", date: S.practic, pornit: iasPornit })),
+                /* 4. Anul */
+                titlu("Anul tău", "lună de lună"),
+                E(IasAnulElevilor, { luni: S.luni, pornit: iasPornit }))))
+}
+
 function zk({
     data: n,
     onOpenSession: e,
@@ -6429,7 +6901,8 @@ function zk({
 }) {
     let [iasSalaDesfacuta, iasDesfaSala] = (0, o.useState)(!1),
         [iasPromovatiDesfacuti, iasDesfaPromovati] = (0, o.useState)(!1),
-        [iasActiuni, iasCereActiuni] = (0, o.useState)(!1);
+        [iasActiuni, iasCereActiuni] = (0, o.useState)(!1),
+        [iasStat, iasCereStat] = (0, o.useState)(!1);
     let l = Be(),
         u = l.slice(0, 7),
         d = n.sessions.filter(z => z.date === l && z.status !== "cancelled").sort((z, q) => z.startMin - q.startMin),
@@ -6543,9 +7016,21 @@ function zk({
         size: 19
     }))), o.default.createElement("div", {
         className: "grid grid-cols-3 gap-2 px-4 mt-2"
-    }, o.default.createElement("div", {
-        className: "bg-white rounded-xl border border-slate-200 px-2 py-3 text-center"
-    }, o.default.createElement("div", {
+    }, o.default.createElement("button", {
+        /* Atingi cardul și se deschide statistica elevilor: grupele, drumul
+           spre permis, examenele și anul. Semnul mic din colț arată că se
+           deschide ceva. */
+        onClick: () => iasCereStat(!0),
+        "data-ias-card-elevi": "",
+        "aria-label": `${n.students.length} elevi — vezi statistica`,
+        className: "relative bg-white rounded-xl border border-slate-200 px-2 py-3 text-center active:scale-95 transition-transform"
+    }, o.default.createElement("svg", {
+        width: 12, height: 10, viewBox: "0 0 12 10", "aria-hidden": "true",
+        style: { position: "absolute", top: 7, right: 8, color: "var(--accent)" }
+    }, o.default.createElement("rect", { x: 0, y: 5, width: 2.6, height: 5, rx: 1, fill: "currentColor", opacity: .55 }),
+        o.default.createElement("rect", { x: 4.7, y: 2, width: 2.6, height: 8, rx: 1, fill: "currentColor", opacity: .8 }),
+        o.default.createElement("rect", { x: 9.4, y: 0, width: 2.6, height: 10, rx: 1, fill: "currentColor" })),
+        o.default.createElement("div", {
         className: "font-mono-time text-lg font-semibold text-slate-900"
     }, n.students.length), o.default.createElement("div", {
         className: "text-xs text-slate-400 mt-0.5"
@@ -6924,7 +7409,12 @@ function zk({
         size: 12,
                 sesiuni: n.sessions,
                 setari: n.settings
-            })))))), o.default.createElement("button", {
+            })))))), o.default.createElement(IasElevii, {
+        open: iasStat,
+        data: n,
+        onClose: () => iasCereStat(!1),
+        onOpenStudent: i
+    }), o.default.createElement("button", {
         /* Acțiunile nu mai stau în josul paginii, după tot restul: sunt la un
            „+" care rămâne pe ecran, ca în Calendar și la Elevi. */
         onClick: () => iasCereActiuni(!0),
@@ -14866,6 +15356,18 @@ function sS(n, e) {
     return 0
 }
 var u3 = [{
+    v: "v2.63.5.7",
+    titlu: "Elevii tăi, într-o privire",
+    puncte: [
+        "Pe Acasă, cardul cu numărul de elevi se atinge acum: se deschide „Elevii tăi”, cu statistica lor. Semnul mic din colțul cardului arată asta.",
+        "Sus, un inel cu toți elevii pe grupe — activi, în așteptare după examen, promovați, retrași —, aceleași grupe ca în Elevi. Atingi o grupă (pe inel sau dedesubt) și vezi cine e acolo.",
+        "„Drumul spre permis”: un drum cu borne kilometrice, câte una la fiecare etapă — învață pentru sală, programați la sală, teoretic luat, programați la traseu, în așteptare, au permis. Pe bornă scrie câți elevi sunt acolo; atingi rândul și se desfac numele.",
+        "„La examene”: două vitezometre, teoretic și practic, cu cât la sută din susțineri s-au încheiat cu promovat și câți au luat din prima.",
+        "„Anul tău”: înscrieri și permise, lună de lună, pe ultimele 12 luni.",
+        "Atingi un nume oriunde în fereastră și se deschide fișa lui, peste statistică. O închizi și ești tot acolo."
+    ],
+    scurt: "Atinge numărul de elevi de pe Acasă: vezi câți sunt activi, în așteptare și promovați, unde e fiecare pe drumul spre permis și cum stai la examene."
+}, {
     v: "v2.62.5.7",
     titlu: "Programul elevului, fără căutat butoane",
     puncte: [
@@ -17631,8 +18133,13 @@ function y3() {
         }
         [data-skin] > nav.bg-white button:active{ scale:.92; }
 
+        /* Elevii tăi: linia din mijlocul drumului spre permis curge încet în
+           jos, ca la mers. Fără mișcare, dacă telefonul cere mai puțină. */
+        @keyframes iasDrumCurge{ from{ background-position:0 0 } to{ background-position:0 18px } }
+        [data-ias-drum-linie]{ animation:iasDrumCurge 1.1s linear infinite; }
         @media (prefers-reduced-motion: reduce){
           [data-skin].min-h-screen::before{ animation:none; }
+          [data-ias-drum-linie]{ animation:none; }
           [data-skin] button,[data-skin] a,[data-skin] [role="button"],[data-skin] summary,[data-skin] .cursor-pointer{ transition-duration:.01s !important; }
           [data-skin] button:active,[data-skin] a:active{ scale:1 !important; }
         }
