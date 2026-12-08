@@ -6423,14 +6423,72 @@ function nS({
    e acolo; atingi un nume și fișa lui se deschide peste statistică — o închizi
    și ești tot aici. */
 
-/* Grupa elevului, ca în lista din Elevi. Promovatul rămâne promovat chiar dacă
-   a mai rămas bifat „în așteptare" de la examenul de dinainte. */
-function iasGrupaElev(x) {
+/* Săptămâna în curs, cum o vezi tu: de acum până duminică. Când din ea nu mai
+   rămâne nicio oră de-a ta — duminică seara, de pildă —, „săptămâna în curs"
+   devine cea care vine, ca să nu treacă toți elevii în așteptare peste noapte. */
+function iasSaptamanaStat(setari) {
+    let azi = Be(), acum = new Date(), min = acum.getHours() * 60 + acum.getMinutes(),
+        luni = Gi(Ue(azi)), dum = ft(pn(luni, 6)),
+        lucrezi = z => !Array.isArray(setari && setari.workDays) || setari.workDays.includes(Ue(z).getDay()),
+        areOre = () => {
+            for (let z = azi; z <= dum; z = ft(pn(Ue(z), 1)))
+                if (lucrezi(z) && Tf(setari || {}, z).some(m => z !== azi || m >= min)) return !0;
+            return !1
+        };
+    if (areOre()) return { din: azi, pana: dum, luni: ft(luni), azi, acumMin: min, urmatoare: !1 };
+    let l2 = pn(luni, 7);
+    return { din: ft(l2), pana: ft(pn(l2, 6)), luni: ft(l2), azi, acumMin: 0, urmatoare: !0 }
+}
+
+/* Prima zi dintre „din" și „pana" în care elevul poate veni: lucrezi tu, el nu
+   lipsește, ziua lui nu e „nu" și măcar una din orele tale i se potrivește.
+   Azi se socotesc doar orele care n-au trecut. Gol = nicio zi. */
+function iasZiPentruElev(x, setari, din, pana, azi, acumMin) {
+    let t = setari || {}, d = Fa(t);
+    for (let z = din, i = 0; z <= pana && i < 120; z = ft(pn(Ue(z), 1)), i++) {
+        if (Array.isArray(t.workDays) && !t.workDays.includes(Ue(z).getDay())) continue;
+        if (iasLipseste(x, z) || !Qw(x, z)) continue;
+        let f = iasFereastraZi(x, z, d);
+        if (f.fel === "nu") continue;
+        if (Tf(t, z).some(m => (z !== azi || m >= acumMin)
+            && (f.fel !== "ok" || (m >= f.lo && m <= f.hi))
+            && !(f.fara && m < f.fara.hi && m + d > f.fara.lo))) return z
+    }
+    return ""
+}
+
+/* Grupa elevului, așa cum stau lucrurile acum, în săptămâna în curs:
+   - activi: îi poți programa săptămâna asta — o ședință inclusă sau una
+     suplimentară, nu contează;
+   - în așteptare: deocamdată nu-i poți programa — își așteaptă adeverința
+     după examen, ori lipsesc (indisponibili o perioadă, sau fără nicio zi
+     potrivită în ce a rămas din săptămână);
+   - promovați (au permis) și retrași.
+   Cine vine la perfecționare are deja permis: e activ sau în așteptare.
+   Fără setări (sau fără săptămână), grupa e cea din Elevi. */
+function iasGrupaElev(x, setari, sapt) {
     if (!x) return "";
     if (x.withdrawn) return "retrasi";
-    if (x.examResult === "promovat") return "promovati";
+    if (x.examResult === "promovat" && !x.perfectionare) return "promovati";
     if (ho(x)) return "asteptare";
+    if (setari) {
+        let S = sapt || iasSaptamanaStat(setari);
+        if (!iasZiPentruElev(x, setari, S.din, S.pana, S.azi, S.acumMin)) return "asteptare"
+    }
     return "activi"
+}
+
+/* Când poate veni elevul care săptămâna asta nu poate: prima zi potrivită de
+   după ea, în următoarele trei luni. */
+function iasZiDupaSaptamana(x, setari, sapt) {
+    let S = sapt || iasSaptamanaStat(setari), d = ft(pn(Ue(S.pana), 1));
+    return iasZiPentruElev(x, setari, d, ft(pn(Ue(d), 90)), S.azi, 0)
+}
+
+/* „7–13 dec", „28 dec – 3 ian": săptămâna pe scurt. */
+function iasIntervalScurt(din, pana) {
+    let a = Ue(din), b = Ue(pana), la = yo[a.getMonth()].slice(0, 3), lb = yo[b.getMonth()].slice(0, 3);
+    return a.getMonth() === b.getMonth() ? `${a.getDate()}–${b.getDate()} ${lb}` : `${a.getDate()} ${la} – ${b.getDate()} ${lb}`
 }
 
 /* Etapa pe drumul spre permis. Cine vine la perfecționare are deja permis, iar
@@ -6466,12 +6524,12 @@ function iasSustineri(x, fel) {
 }
 
 /* Toate cifrele ferestrei, dintr-o singură trecere prin elevi. */
-function iasStatisticaElevi(elevi, azi) {
-    let L = elevi || [],
+function iasStatisticaElevi(elevi, azi, setari) {
+    let L = elevi || [], sapt = setari ? iasSaptamanaStat(setari) : null,
         grupe = { activi: [], asteptare: [], promovati: [], retrasi: [] },
         etape = { invata: [], sala: [], teoretic: [], traseu: [], asteptare: [], permis: [] };
     L.forEach(x => {
-        let g = iasGrupaElev(x), e = iasEtapaElev(x);
+        let g = iasGrupaElev(x, setari, sapt), e = iasEtapaElev(x);
         g && grupe[g].push(x);
         e && etape[e].push(x)
     });
@@ -6502,7 +6560,8 @@ function iasStatisticaElevi(elevi, azi) {
         }
     });
     return {
-        total: L.length, grupe, etape,
+        total: L.length, grupe, etape, sapt,
+        dupaExamen: grupe.asteptare.filter(x => ho(x)).length,
         perf: grupe.activi.filter(x => x.perfectionare).length,
         teoretic: examen("teoretic"), practic: examen("practic"), luni
     }
@@ -6541,9 +6600,21 @@ function iasDataScurta(iso) {
     return d.getFullYear() === Ue(Be()).getFullYear() ? t : t + " " + d.getFullYear()
 }
 
-/* Un rând scurt despre elev, sub numele lui din listă. */
+/* Un rând scurt despre elev, sub numele lui din listă. Cine nu poate veni
+   săptămâna asta află de ce și de când poate; cine lipsește doar câteva zile
+   are lipsa scrisă în față. */
 function iasDespreElev(x, n) {
     if (x.withdrawn) return x.enrollDate ? `înscris pe ${iasDataScurta(x.enrollDate)}` : "retras";
+    let iasS = n.settings ? iasSaptamanaStat(n.settings) : null;
+    if (iasS && !ho(x) && !(x.examResult === "promovat" && !x.perfectionare) && iasGrupaElev(x, n.settings, iasS) === "asteptare") {
+        let iasDupa = iasZiDupaSaptamana(x, n.settings, iasS), iasPoate = iasDupa ? ` · poate ${iasZiScurt(iasDupa)}` : "";
+        return (x.plecatPana && x.plecatPana >= iasS.azi ? `lipsește până pe ${iasDataScurta(x.plecatPana)}` : "săptămâna asta nu mai poate") + iasPoate
+    }
+    let iasLipsa = x.plecatPana && x.plecatPana >= Be() && (x.plecatDin || Be()) <= (iasS ? iasS.pana : Be()) ? `lipsește până pe ${iasDataScurta(x.plecatPana)} · ` : "";
+    return iasLipsa + iasDespreElevCurs(x, n)
+}
+
+function iasDespreElevCurs(x, n) {
     if (x.perfectionare) return `perfecționare · ${S0(n.sessions, x.id)} ședințe făcute`;
     let e = iasEtapaElev(x);
     if (e === "permis") {
@@ -6662,10 +6733,11 @@ function IasAnulElevilor({ luni: iasLuni, pornit: iasPornit }) {
    Promovații, ca o cronică — cel mai proaspăt permis întâi; în așteptare, cel
    care primește adeverința primul; la sală și la traseu, după data
    examenului; restul, după nume. */
-function iasOrdineStat(L, fel) {
+function iasOrdineStat(L, fel, setari) {
+    let iasS = setari ? iasSaptamanaStat(setari) : null;
     let nume = (a, b) => (a.name || "").localeCompare(b.name || "", "ro"),
         cheie = fel === "promovati" || fel === "permis" ? x => iasZiPermis(x) :
-            fel === "asteptare" ? x => String(1e3 + Dw(x).ramase) :
+            fel === "asteptare" ? x => ho(x) ? "0" + String(1e3 + Dw(x).ramase) : "1" + (iasS && iasZiDupaSaptamana(x, setari, iasS) || "9") :
             fel === "sala" ? x => x.theoryExamDate || "9" :
             fel === "traseu" ? x => x.examDate || "9" : null;
     return L.slice().sort((a, b) => {
@@ -6681,7 +6753,7 @@ function IasListaStat({ elevi: iasL, fel: iasFel, n, cul: iasCul, onFisa: iasFis
     let E = o.default.createElement;
     if (!iasL.length) return E("div", { className: "text-xs text-center py-3", style: { color: "var(--muted-2)" } }, "Niciun elev aici.");
     return E("div", { "data-ias-stat-lista": "", style: { display: "flex", flexDirection: "column", gap: 6 } },
-        iasOrdineStat(iasL, iasFel).map(x => E("button", {
+        iasOrdineStat(iasL, iasFel, n.settings).map(x => E("button", {
             key: x.id, onClick: () => iasFisa(x.id), "data-ias-stat-elev": x.id,
             className: "w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-left",
             style: { background: "var(--surface-2)", border: "1px solid var(--line)" }
@@ -6692,7 +6764,9 @@ function IasListaStat({ elevi: iasL, fel: iasFel, n, cul: iasCul, onFisa: iasFis
             }, iasInitiale(x)),
             E("span", { className: "flex-1 min-w-0" },
                 E("span", { className: "block text-sm truncate", style: { color: "var(--text)" } }, x.name),
-                E("span", { className: "block text-xs truncate", style: { color: "var(--muted-2)" } }, iasDespreElev(x, n))),
+                /* Rândul de sub nume se poate rupe în două: „din ce zi poate"
+                   e tocmai partea care se tăia. */
+                E("span", { className: "block text-xs", style: { color: "var(--muted-2)", lineHeight: 1.35 } }, iasDespreElev(x, n))),
             E(un, { size: 15, className: "shrink-0", style: { color: "var(--muted-2)" } }))))
 }
 
@@ -6837,7 +6911,7 @@ function IasElevii({ open: iasDeschis, data: n, onClose: iasInchide, onOpenStude
         return () => clearTimeout(t)
     }, [iasDeschis]);
     if (!iasDeschis) return null;
-    let S = iasStatisticaElevi(n.students, Be()),
+    let S = iasStatisticaElevi(n.students, Be(), n.settings),
         titlu = (t, extra) => E("div", { className: "flex items-baseline justify-between gap-2 mb-2.5" },
             E("div", { className: "text-xs font-medium text-slate-400 uppercase tracking-wide" }, t),
             extra ? E("div", { className: "text-xs", style: { color: "var(--muted-2)" } }, extra) : null),
@@ -6848,13 +6922,21 @@ function IasElevii({ open: iasDeschis, data: n, onClose: iasInchide, onOpenStude
                 "Niciun elev încă. Când adaugi elevi, aici vezi cum stă toată școala ta.") :
             E(o.default.Fragment, null,
                 /* 1. Inelul */
-                E("div", { className: "bg-white rounded-xl border border-slate-200 px-3.5 pt-4 pb-3.5 mb-5" },
+                E("div", { className: "bg-white rounded-xl border border-slate-200 px-3.5 pt-3 pb-3.5 mb-5" },
+                    /* Grupele sunt pe acum: activ = îl poți programa în săptămâna asta. */
+                    S.sapt ? E("div", { className: "text-xs text-center mb-2.5", style: { color: "var(--muted)" }, "data-ias-stat-saptamana": "" },
+                        S.sapt.urmatoare ? "Săptămâna care vine" : "Săptămâna în curs", " · ",
+                        E("span", { className: "font-mono-time", style: { color: "var(--text-2)" } }, iasIntervalScurt(S.sapt.luni, ft(pn(Ue(S.sapt.luni), 6))))) : null,
                     E(IasInelElevi, { S, aleasa: iasGrupa, onAlege: iasAlegeGrupa, pornit: iasPornit }),
                     E("div", { className: "grid grid-cols-2 gap-2", style: { marginTop: 16 } },
                         IAS_GRUPE.map(x => {
                             let k = S.grupe[x.id].length, sel = iasGrupa === x.id,
-                                sub = x.id === "activi" ? (S.perf ? `${S.perf} la perfecționare` : "în curs") :
-                                    x.id === "asteptare" ? "după examen" : x.id === "promovati" ? "au permis" : "au renunțat";
+                                /* De ce așteaptă: adeverința după examen, ori nu pot
+                                   veni săptămâna asta. */
+                                iasIndisp = S.grupe.asteptare.length - S.dupaExamen,
+                                sub = x.id === "activi" ? "pot fi programați" :
+                                    x.id === "asteptare" ? ([S.dupaExamen ? `${S.dupaExamen} după examen` : "", iasIndisp ? `${iasIndisp} ${iasIndisp === 1 ? "indisponibil" : "indisponibili"}` : ""].filter(Boolean).join(" · ") || "nimeni acum") :
+                                    x.id === "promovati" ? "au permis" : "au renunțat";
                             return E("button", {
                                 key: x.id, onClick: () => iasAlegeGrupa(sel ? null : x.id), "data-ias-stat-grupa": x.id, "aria-pressed": sel ? "true" : "false",
                                 className: "text-left rounded-xl px-3 py-2.5",
@@ -15356,6 +15438,18 @@ function sS(n, e) {
     return 0
 }
 var u3 = [{
+    v: "v2.64.5.7",
+    titlu: "Elevii tăi: activi = cei pe care îi poți programa acum",
+    puncte: [
+        "În „Elevii tăi”, „Activi” înseamnă acum elevii pe care îi poți programa în săptămâna în curs — o ședință inclusă sau una suplimentară, nu contează.",
+        "„În așteptare” îi adună pe toți cei pe care deocamdată nu-i poți programa: cei care își așteaptă adeverința după examen și cei care nu pot veni deloc săptămâna asta — indisponibili o perioadă sau fără nicio zi potrivită în ce a mai rămas din săptămână (după zilele și orele lor și după programul tău).",
+        "Pe cardul „În așteptare” vezi câți sunt după examen și câți indisponibili; în listă, de ce nu pot și din ce zi pot din nou (de pildă „lipsește până pe 20 dec · poate Lun 21 dec”).",
+        "Cine lipsește doar câteva zile, dar mai poate în săptămâna asta, rămâne la activi, cu lipsa scrisă în față.",
+        "Deasupra inelului scrie săptămâna la care se referă. Duminică seara, când din săptămâna asta nu mai e nicio oră de-a ta, socoteala trece pe săptămâna care vine.",
+        "Totul se socotește în clipa în care deschizi fereastra. Drumul spre permis nu se schimbă: borna „În așteptare după examen” arată tot doar pe cei care așteaptă adeverința."
+    ],
+    scurt: null
+}, {
     v: "v2.63.5.7",
     titlu: "Elevii tăi, într-o privire",
     puncte: [
