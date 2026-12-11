@@ -905,6 +905,64 @@ var Pf = n => !!n && !n.withdrawn && !ho(n) && (n.perfectionare || n.examResult 
         return t >= 1 && t <= 5
     };
 
+/* ============ PÂNĂ LA ADEVERINȚĂ ============
+   Fiecare elev, după ce își termină ședințele, are nevoie de adeverință ca să
+   poată fi programat din nou. Pe fișă alegi doar dacă îi păstrezi ultimele:
+     • „ritm"       — fără păstrare: își face toate ședințele incluse în
+                       ritmul lui; după ele așteaptă adeverința, apoi își
+                       cumpără câte vrea;
+     • „adeverinta" — ultimele N rămân păstrate până îi eliberezi adeverința.
+   Adeverința se eliberează numai cu butonul de pe fișă, niciodată singură.
+   Elevul la care n-ai ales nimic urmează Setările: păstrarea pornită înseamnă
+   „adeverinta", cu cifra de acolo; oprită înseamnă „ritm".
+   Cifra N vine din Setări și se poate schimba pe fișa elevului.
+   După un examen picat, adeverința de după cele 14 zile deschide programarea:
+   acolo legea cere minimum trei ședințe, nu ce păstrezi tu.
+   Programarea de mână nu se blochează niciodată: primești doar un avertisment,
+   iar decizia rămâne a ta. */
+function iasPastrareCifraSetari(setari) {
+    return iasRezerva(setari) || Math.max(1, Math.min(10, Number(setari && setari.rezervaExamen) || Nf))
+}
+
+function iasPastrareElev(x, setari) {
+    if (!x || x.perfectionare) return { fel: "ritm", nr: 0, ales: !1 };
+    /* „examen" a fost o vreme a treia variantă; acum înseamnă tot adeverință. */
+    let ales = x.pastrare === "ritm" || x.pastrare === "adeverinta" || x.pastrare === "examen",
+        fel = ales ? (x.pastrare === "ritm" ? "ritm" : "adeverinta") : setari && setari.rezervaActiva ? "adeverinta" : "ritm";
+    if (fel === "ritm") return { fel, nr: 0, ales };
+    let nr = Number(x.pastrareNr);
+    if (!(nr >= 1)) nr = iasPastrareCifraSetari(setari);
+    return { fel, nr: Math.min(20, Math.round(nr)), ales }
+}
+
+/* S-a eliberat adeverința? Doar cu butonul de pe fișă (sau, după un examen
+   picat, cu cel de după cele 14 zile). */
+function iasPastrareEliberata(x) {
+    return !!(x && x.adeverintaDin && !ho(x))
+}
+
+/* Câte ține deoparte planul la elevul ăsta: ultimele lui, cât timp nu are
+   adeverința; altfel zero. Fără păstrare, planul oricum se oprește când
+   i se termină ședințele. */
+function iasCatTineDeoparte(x, setari) {
+    let P = iasPastrareElev(x, setari);
+    return P.fel === "ritm" || iasPastrareEliberata(x) ? 0 : P.nr
+}
+
+/* Așteaptă adeverința acum? I-au rămas de programat cel mult ultimele
+   păstrate (zero, fără păstrare: și-a programat toate ședințele) și nu are
+   încă adeverința. Cine n-a avut niciodată ședințe — un elev abia trecut în
+   aplicație — nu așteaptă nimic. Întoarce felul, cifra și câte i-au rămas. */
+function iasTinutDeoparte(x, sesiuni, setari) {
+    if (!x || x.withdrawn || x.perfectionare || ho(x) || x.examResult === "promovat") return null;
+    if (iasPastrareEliberata(x)) return null;
+    let P = iasPastrareElev(x, setari), S = sesiuni || [];
+    if (!(iasImpartire(x, S, setari).total > 0)) return null;
+    let ramase = kf(x, S, setari);
+    if (ramase > P.nr) return null;
+    return { fel: P.fel, nr: P.nr, ramase: Math.max(0, ramase) }
+}
+
 function GA(n, e, t, iasSet) {
     let a = kf(n, e, iasSet);
     if (a <= 0) return 0;
@@ -912,17 +970,25 @@ function GA(n, e, t, iasSet) {
        oricum trei ore deoparte, fiindcă setările nu ajungeau până la funcția
        asta — așa că elevul cu exact trei ore rămase ieșea cu zero libere și nu
        era propus niciodată. Tocmai cel pe care vrei să-l închei. */
-    let r = Math.min(iasRezerva(iasSet || null), iasSet ? iasImpartire(n, e, iasSet).total : bo(n));
-    return n.examDate ? t >= n.examDate ? 0 : Mf(n, t) ? a : Math.max(0, a - r) : Math.max(0, a - r)
+    /* Ce păstrezi pentru examen se scade până se eliberează — la adeverință
+       sau la data examenului trecută pe fișă, după alegerea de pe fișa lui.
+       Nu mai așteaptă zilele dinaintea examenului: atunci n-ai mai avea când. */
+    let r = Math.min(iasCatTineDeoparte(n, iasSet || null), iasSet ? iasImpartire(n, e, iasSet).total : bo(n));
+    return n.examDate && t >= n.examDate ? 0 : Math.max(0, a - r)
 }
 
-function VA(n, e, t, a) {
-    if (!n) return null;
-    let r = bo(n),
-        i = e.filter(u => u.id !== a && u.studentId === n.id && u.status !== "cancelled").length,
-        s = r - i,
-        l = Math.min(iasRezerva(t || null), r);
-    return s > l ? null : n.examDate ? Mf(n, t) ? null : `Aten\u021Bie: e una dintre ultimele ${l} \u0219edin\u021Be. Ar trebui programat\u0103 cu 1\u20135 zile \xEEnainte de examen (${qe(n.examDate)}). Apas\u0103 din nou \u201ESalveaz\u0103" ca s\u0103 o programezi oricum.` : `Aten\u021Bie: e una dintre ultimele ${l} \u0219edin\u021Be, p\u0103strate pentru preg\u0103tirea de dinaintea examenului. ${n.name} nu are \xEEnc\u0103 dat\u0103 de examen. Apas\u0103 din nou \u201ESalveaz\u0103" ca s\u0103 o programezi oricum.`
+/* Avertismentul de la programarea de mână. Primea data în loc de setări, așa
+   că rezerva nu-l pornea niciodată — iar la elevul cu toate orele făcute
+   spunea „una dintre ultimele 0 ședințe". Acum vine din aceeași regulă ca
+   planul. Nu blochează: apeși din nou „Salvează" și se programează oricum.
+   O ședință deja programată, doar mutată, nu mai e întrebată. */
+function VA(n, e, t, a, iasSet) {
+    if (!n || a) return null;
+    let H = iasTinutDeoparte(n, e, iasSet);
+    if (!H) return null;
+    return H.ramase > 0
+        ? `Atenție: ${n.name} are ultimele ${H.ramase} ședințe păstrate până la adeverință, iar adeverința nu e încă eliberată. Apasă din nou „Salvează" ca s-o programezi oricum.`
+        : `Atenție: ${n.name} și-a programat toate ședințele, iar adeverința nu e încă eliberată. Apasă din nou „Salvează" ca s-o programezi oricum.`
 }
 
 function Fw(n, e) {
@@ -3436,12 +3502,13 @@ function uk({
                                     } else if ((he.area || "") !== re) continue
                                 }
                                 if (C0(he, z, Ne, s)) continue;
-                                let H = he.includeRezerva ? 0 : Math.min(iasRezerva(t), Number(he.remaining) || 0);
-                                if (l[he.id] <= H) {
-                                    if (!he.examDate) continue;
-                                    let T = Sf(z, he.examDate);
-                                    if (T < 1 || T > 5) continue
-                                } else if (he.examDate && z >= he.examDate) continue;
+                                /* Ce păstrezi pentru examen nu intră în plan până nu se
+                                   eliberează — la adeverință sau la data examenului
+                                   trecută pe fișă, după alegerea de pe fișa elevului.
+                                   Bifa din Plan le include oricum, doar de data asta. */
+                                let H = he.includeRezerva ? 0 : Math.min(Number(he.tineDeoparte) || 0, Number(he.remaining) || 0);
+                                if (l[he.id] <= H) continue;
+                                if (he.examDate && z >= he.examDate) continue;
                                 if (!((p[`${he.id}_${ne}`] || 0) >= u[he.id]) && A(he, Ne, C, z)) iasBuni.push(he)
                             }
                             if (!iasBuni.length) return null;
@@ -6466,11 +6533,13 @@ function iasZiPentruElev(x, setari, din, pana, azi, acumMin) {
    - promovați (au permis) și retrași.
    Cine vine la perfecționare are deja permis: e activ sau în așteptare.
    Fără setări (sau fără săptămână), grupa e cea din Elevi. */
-function iasGrupaElev(x, setari, sapt) {
+function iasGrupaElev(x, setari, sapt, sesiuni) {
     if (!x) return "";
     if (x.withdrawn) return "retrasi";
     if (x.examResult === "promovat" && !x.perfectionare) return "promovati";
     if (ho(x)) return "asteptare";
+    /* Ultimele ședințe păstrate, încă neeliberate: deocamdată nu-l programezi. */
+    if (setari && sesiuni && iasTinutDeoparte(x, sesiuni, setari)) return "asteptare";
     if (setari) {
         let S = sapt || iasSaptamanaStat(setari);
         if (!iasZiPentruElev(x, setari, S.din, S.pana, S.azi, S.acumMin)) return "asteptare"
@@ -6524,12 +6593,12 @@ function iasSustineri(x, fel) {
 }
 
 /* Toate cifrele ferestrei, dintr-o singură trecere prin elevi. */
-function iasStatisticaElevi(elevi, azi, setari) {
+function iasStatisticaElevi(elevi, azi, setari, sesiuni) {
     let L = elevi || [], sapt = setari ? iasSaptamanaStat(setari) : null,
         grupe = { activi: [], asteptare: [], promovati: [], retrasi: [] },
         etape = { invata: [], sala: [], teoretic: [], traseu: [], asteptare: [], permis: [] };
     L.forEach(x => {
-        let g = iasGrupaElev(x, setari, sapt), e = iasEtapaElev(x);
+        let g = iasGrupaElev(x, setari, sapt, sesiuni), e = iasEtapaElev(x);
         g && grupe[g].push(x);
         e && etape[e].push(x)
     });
@@ -6562,6 +6631,7 @@ function iasStatisticaElevi(elevi, azi, setari) {
     return {
         total: L.length, grupe, etape, sapt,
         dupaExamen: grupe.asteptare.filter(x => ho(x)).length,
+        pastrati: setari && sesiuni ? grupe.asteptare.filter(x => !ho(x) && iasTinutDeoparte(x, sesiuni, setari)).length : 0,
         perf: grupe.activi.filter(x => x.perfectionare).length,
         teoretic: examen("teoretic"), practic: examen("practic"), luni
     }
@@ -6605,8 +6675,10 @@ function iasDataScurta(iso) {
    are lipsa scrisă în față. */
 function iasDespreElev(x, n) {
     if (x.withdrawn) return x.enrollDate ? `înscris pe ${iasDataScurta(x.enrollDate)}` : "retras";
+    let iasH = iasTinutDeoparte(x, n.sessions, n.settings);
+    if (iasH) return (iasH.ramase > 0 ? `păstrează ${iasH.ramase}` : "și-a programat toate ședințele") + " \u00B7 așteaptă adeverința";
     let iasS = n.settings ? iasSaptamanaStat(n.settings) : null;
-    if (iasS && !ho(x) && !(x.examResult === "promovat" && !x.perfectionare) && iasGrupaElev(x, n.settings, iasS) === "asteptare") {
+    if (iasS && !ho(x) && !(x.examResult === "promovat" && !x.perfectionare) && iasGrupaElev(x, n.settings, iasS, n.sessions) === "asteptare") {
         let iasDupa = iasZiDupaSaptamana(x, n.settings, iasS), iasPoate = iasDupa ? ` · poate ${iasZiScurt(iasDupa)}` : "";
         return (x.plecatPana && x.plecatPana >= iasS.azi ? `lipsește până pe ${iasDataScurta(x.plecatPana)}` : "săptămâna asta nu mai poate") + iasPoate
     }
@@ -6733,11 +6805,11 @@ function IasAnulElevilor({ luni: iasLuni, pornit: iasPornit }) {
    Promovații, ca o cronică — cel mai proaspăt permis întâi; în așteptare, cel
    care primește adeverința primul; la sală și la traseu, după data
    examenului; restul, după nume. */
-function iasOrdineStat(L, fel, setari) {
+function iasOrdineStat(L, fel, setari, sesiuni) {
     let iasS = setari ? iasSaptamanaStat(setari) : null;
     let nume = (a, b) => (a.name || "").localeCompare(b.name || "", "ro"),
         cheie = fel === "promovati" || fel === "permis" ? x => iasZiPermis(x) :
-            fel === "asteptare" ? x => ho(x) ? "0" + String(1e3 + Dw(x).ramase) : "1" + (iasS && iasZiDupaSaptamana(x, setari, iasS) || "9") :
+            fel === "asteptare" ? x => ho(x) ? "0" + String(1e3 + Dw(x).ramase) : iasTinutDeoparte(x, sesiuni, setari) ? "1" : "2" + (iasS && iasZiDupaSaptamana(x, setari, iasS) || "9") :
             fel === "sala" ? x => x.theoryExamDate || "9" :
             fel === "traseu" ? x => x.examDate || "9" : null;
     return L.slice().sort((a, b) => {
@@ -6753,7 +6825,7 @@ function IasListaStat({ elevi: iasL, fel: iasFel, n, cul: iasCul, onFisa: iasFis
     let E = o.default.createElement;
     if (!iasL.length) return E("div", { className: "text-xs text-center py-3", style: { color: "var(--muted-2)" } }, "Niciun elev aici.");
     return E("div", { "data-ias-stat-lista": "", style: { display: "flex", flexDirection: "column", gap: 6 } },
-        iasOrdineStat(iasL, iasFel, n.settings).map(x => E("button", {
+        iasOrdineStat(iasL, iasFel, n.settings, n.sessions).map(x => E("button", {
             key: x.id, onClick: () => iasFisa(x.id), "data-ias-stat-elev": x.id,
             className: "w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-left",
             style: { background: "var(--surface-2)", border: "1px solid var(--line)" }
@@ -6911,7 +6983,7 @@ function IasElevii({ open: iasDeschis, data: n, onClose: iasInchide, onOpenStude
         return () => clearTimeout(t)
     }, [iasDeschis]);
     if (!iasDeschis) return null;
-    let S = iasStatisticaElevi(n.students, Be(), n.settings),
+    let S = iasStatisticaElevi(n.students, Be(), n.settings, n.sessions),
         titlu = (t, extra) => E("div", { className: "flex items-baseline justify-between gap-2 mb-2.5" },
             E("div", { className: "text-xs font-medium text-slate-400 uppercase tracking-wide" }, t),
             extra ? E("div", { className: "text-xs", style: { color: "var(--muted-2)" } }, extra) : null),
@@ -6933,9 +7005,9 @@ function IasElevii({ open: iasDeschis, data: n, onClose: iasInchide, onOpenStude
                             let k = S.grupe[x.id].length, sel = iasGrupa === x.id,
                                 /* De ce așteaptă: adeverința după examen, ori nu pot
                                    veni săptămâna asta. */
-                                iasIndisp = S.grupe.asteptare.length - S.dupaExamen,
+                                iasIndisp = S.grupe.asteptare.length - S.dupaExamen - S.pastrati,
                                 sub = x.id === "activi" ? "pot fi programați" :
-                                    x.id === "asteptare" ? ([S.dupaExamen ? `${S.dupaExamen} după examen` : "", iasIndisp ? `${iasIndisp} ${iasIndisp === 1 ? "indisponibil" : "indisponibili"}` : ""].filter(Boolean).join(" · ") || "nimeni acum") :
+                                    x.id === "asteptare" ? ([S.dupaExamen ? `${S.dupaExamen} după examen` : "", S.pastrati ? `${S.pastrati} așteaptă adeverința` : "", iasIndisp ? `${iasIndisp} ${iasIndisp === 1 ? "indisponibil" : "indisponibili"}` : ""].filter(Boolean).join(" · ") || "nimeni acum") :
                                     x.id === "promovati" ? "au permis" : "au renunțat";
                             return E("button", {
                                 key: x.id, onClick: () => iasAlegeGrupa(sel ? null : x.id), "data-ias-stat-grupa": x.id, "aria-pressed": sel ? "true" : "false",
@@ -8838,7 +8910,7 @@ function Rk({
             C(`Aten\u021Bie: ${ge.name} e \xEEn tur\u0103 (${E0(Q)}). Apas\u0103 din nou \u201ESalveaz\u0103" ca s\u0103 programezi oricum.`);
             return
         }
-        let pe = VA(ge, a.sessions, m, de);
+        let pe = VA(ge, a.sessions, m, de, a.settings);
         if (pe && !L.startsWith("Aten\u021Bie")) {
             C(pe);
             return
@@ -9460,6 +9532,13 @@ function Vk({
                 className: "shrink-0 text-xs px-1.5 py-0.5 rounded-full",
                 style: { background: "var(--accent-soft)", color: "var(--accent-ink)", border: "1px solid var(--accent-line)" }
             }, "revine ", qe(iasP.revine)) : null
+        })(), (() => {
+            // ultimele ședințe păstrate pentru examen, încă neeliberate
+            let iasH = iasTinutDeoparte(E, n.sessions, n.settings);
+            return iasH ? o.default.createElement("span", {
+                className: "shrink-0 text-xs px-1.5 py-0.5 rounded-full", "data-ias-semn-pastrat": iasH.ramase > 0 ? "pastrate" : "terminat",
+                style: { background: "var(--accent-soft)", color: "var(--accent-ink)", border: "1px solid var(--accent-line)" }
+            }, "așteaptă adeverința") : null
         })(), E.examResult === "promovat" && o.default.createElement("span", {
             className: "shrink-0 text-xs px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"
         }, "promovat"), !B && E.examResult === "respins" && o.default.createElement("span", {
@@ -10929,6 +11008,35 @@ function IasVrajitor({
         }))
 }
 
+/* „Ultimele ședințe, până la adeverință", pe formularul elevului. Două
+   feluri, iar cifra vine din Setări — o schimbi aici doar dacă la elevul ăsta
+   vrei altfel. Cât e ca în Setări, le urmează și când le schimbi. */
+function IasPastrareFisa({ elev: x, setari: iasS, onSchimba: iasB }) {
+    let E = o.default.createElement, P = iasPastrareElev(x, iasS),
+        implicit = iasS && iasS.rezervaActiva ? "adeverinta" : "ritm",
+        nrSetari = iasPastrareCifraSetari(iasS),
+        proprie = x.pastrareNr !== "" && x.pastrareNr != null && Number(x.pastrareNr) >= 1 && Number(x.pastrareNr) !== nrSetari,
+        variante = [
+            { id: "ritm", nume: "Fără păstrare", text: "Își face toate ședințele în ritmul lui. După ele îi trebuie adeverința, ca să-l poți programa din nou." },
+            { id: "adeverinta", nume: "Păstrează ultimele", text: "Ultimele rămân păstrate până îi eliberezi adeverința, de pe fișa lui. Nu se eliberează singure." }
+        ];
+    return E("div", { className: "mt-4 pt-3.5", style: { borderTop: "1px solid var(--line)" }, "data-ias-pastrare": P.fel },
+        E("span", { className: "block text-xs font-medium text-slate-500 mb-1.5" }, "Ultimele ședințe, până la adeverință"),
+        E("div", { className: "grid grid-cols-2 gap-1.5" }, variante.map(v => E("button", {
+            key: v.id, type: "button", "data-ias-pastrare-fel": v.id, "aria-pressed": P.fel === v.id ? "true" : "false",
+            /* Varianta din Setări nu se scrie pe elev: rămâne „ca în Setări"
+               și le urmează și când le schimbi. */
+            onClick: () => iasB("pastrare", v.id === implicit ? "" : v.id),
+            className: `py-2 px-1 rounded-xl text-xs font-medium border ${P.fel === v.id ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-500 border-slate-200"}`,
+            style: { lineHeight: 1.25 }
+        }, v.nume, v.id === implicit ? E("span", { style: { display: "block", fontSize: 10, fontWeight: 400, opacity: .75, marginTop: 1 } }, "ca în Setări") : null))),
+        E("p", { className: "text-xs mt-2 mb-3", style: { color: "var(--muted-2)" } }, (variante.find(v => v.id === P.fel) || {}).text),
+        P.fel === "ritm" ? null : E(xe, { label: "Câte păstrezi" },
+            E(IasNumar, { value: P.nr, min: 1, max: 20, className: ie, onCommit: H => iasB("pastrareNr", H === nrSetari ? "" : H) })),
+        P.fel === "ritm" ? null : E("p", { className: "text-xs -mt-2", style: { color: "var(--muted-2)" } },
+            proprie ? `Doar la el. În Setări sunt ${nrSetari}.` : `Ca în Setări (${nrSetari}). Dacă schimbi cifra aici, rămâne doar la el.`))
+}
+
 function Wk({
     open: n,
     mode: e,
@@ -11744,7 +11852,10 @@ function Wk({
     }, "Promovat"), o.default.createElement("option", {
         value: "respins"
     }, "Respins"))))]
-    })),
+    }),
+    /* Ce faci cu ultimele lui ședințe, până la examen. Cine vine la
+       perfecționare n-are examen, deci nici alegerea. */
+    c.perfectionare ? null : o.default.createElement(IasPastrareFisa, { elev: c, setari: s, onSchimba: b })),
     o.default.createElement(Jn, {
         title: "Agend\u0103",
         summary: `${(c.reminders || []).length} memento \xB7 ${iasNotite(c).length} noti\u021Be`
@@ -12098,13 +12209,44 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
             }
         }, "Am eliberat adeverin\u021Ba"))
     })(),
+    /* Așteaptă adeverința: fie i-au rămas doar ultimele ședințe păstrate, fie
+       și-a programat toate ședințele. Fișa spune de ce nu intră în plan și îți
+       dă butonul. Adeverința nu se eliberează singură. */
+    (() => {
+        let iasH = iasTinutDeoparte(e, t, a);
+        if (!iasH) return null;
+        let iasFacut = S0(t, e.id) >= iasImpartire(e, t, a).total;
+        return o.default.createElement("div", {
+            className: "rounded-xl px-3.5 py-3 mb-4", "data-ias-pastrat": iasH.ramase > 0 ? "pastrate" : "terminat",
+            style: { background: "var(--accent-soft)", border: "1px solid var(--accent-line)" }
+        }, o.default.createElement("div", {
+            className: "text-sm font-medium", style: { color: "var(--accent-ink)" }
+        }, "Așteaptă adeverința"), o.default.createElement("div", {
+            className: "text-xs text-slate-500 mt-0.5 mb-2.5"
+        }, iasH.ramase > 0
+            ? `${iasH.ramase === 1 ? "Ultima ședință e păstrată" : `Ultimele ${iasH.ramase} ședințe sunt păstrate`} până la adeverință. Nu intră în plan până nu i-o eliberezi.`
+            : iasFacut ? "Și-a făcut toate ședințele. Ca să-l programezi din nou, îi trebuie adeverința."
+            : "Are toate ședințele programate. După ele, ca să-l programezi din nou, îi trebuie adeverința."),
+            o.default.createElement("button", {
+                onClick: () => v(e.id), "data-ias-elibereaza": "",
+                className: "w-full py-2.5 rounded-xl text-white text-sm font-medium",
+                style: { background: "var(--invert)" }
+            }, "Am eliberat adeverin\u021Ba"))
+    })(),
     !ho(e) && e.adeverintaDin && (() => {
-        let R = UA(e, t);
+        let R = UA(e, t),
+            /* După un examen picat legea cere trei ședințe după adeverință.
+               Elevul care n-a dat încă examenul își face aici ultimele ședințe
+               păstrate — câte ai ales pentru el. */
+            iasRepet = Number(e.examAttempts) > 0 || e.examResult === "respins" || (Array.isArray(e.examIstoric) && e.examIstoric.some(y => y && y.fel === "practic" && y.rezultat === "respins")),
+            iasTinta = iasRepet ? vf : iasPastrareElev(e, a).nr;
+        /* Fără ședințe păstrate n-are ce număra: după adeverință își ia câte vrea. */
+        if (!(iasTinta > 0)) return null;
         /* Dacă i-ai prins deja o dată de examen care n-a trecut încă, anunțul
            n-are ce să-ți mai spună: reprogramarea s-a făcut. Rămâne doar cât
            timp elevul chiar așteaptă o dată. */
         if ((e.examDate || "") >= Be()) return null;
-        return R >= vf ? null : o.default.createElement("div", {
+        return R >= iasTinta ? null : o.default.createElement("div", {
             className: "rounded-xl px-3.5 py-3 mb-4",
             style: {
                 background: "var(--surface-2)",
@@ -12112,10 +12254,10 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
             }
         }, o.default.createElement("div", {
             className: "text-sm font-medium text-slate-800"
-        }, "\u0218edin\u021Be obligatorii dup\u0103 adeverin\u021B\u0103"), o.default.createElement("div", {
+        }, iasRepet ? "\u0218edin\u021Be obligatorii dup\u0103 adeverin\u021B\u0103" : "Ultimele \u0219edin\u021Be, dup\u0103 adeverin\u021B\u0103"), o.default.createElement("div", {
             className: "text-xs text-slate-500 mt-0.5 mb-2"
-        }, R, " din ", vf, " efectuate de la ", qe(e.adeverintaDin), ". Abia dup\u0103 ele poate fi reprogramat la examen."), o.default.createElement(Cf, {
-            value: R / vf * 100
+        }, R, " din ", iasTinta, " efectuate de la ", qe(e.adeverintaDin), iasRepet ? ". Abia dup\u0103 ele poate fi reprogramat la examen." : ". Sunt ultimele dinaintea examenului."), o.default.createElement(Cf, {
+            value: R / iasTinta * 100
         }))
     })(),
     o.default.createElement("div", {
@@ -12783,6 +12925,7 @@ function jk({
             availTo: C.availTo,
             defaultLocation: C.defaultLocation,
             includeRezerva: u.has(C.id),
+            tineDeoparte: iasCatTineDeoparte(C, n.settings),
             window: bw(n.sessions, C.id, C, r)
         }));
         N.length !== 0 && p(uk({
@@ -12863,8 +13006,9 @@ function jk({
         className: "shrink-0 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs"
     }, "Implicit")),
     /* Bifa asta n-are rost dacă nu ții nicio ședință deoparte — atunci nu e
-       nimic de inclus. Apare doar când rezerva e pornită din Setări. */
-    iasRezerva(n.settings) > 0 && o.default.createElement("div", {
+       nimic de inclus. Apare doar când măcar un elev din listă are ședințe
+       păstrate pentru examen, încă neeliberate. */
+    i.some(N => iasCatTineDeoparte(N, n.settings) > 0) && o.default.createElement("div", {
         className: "flex items-center gap-3 px-3.5 pb-2.5"
     }, o.default.createElement("input", {
         type: "checkbox",
@@ -12875,9 +13019,9 @@ function jk({
         className: "w-4 h-4 accent-amber-500 shrink-0"
     }), o.default.createElement("span", {
         className: "text-sm text-slate-600 flex-1"
-    }, "Include \u0219i \u0219edin\u021Bele rezervate")), iasRezerva(n.settings) > 0 && o.default.createElement("p", {
+    }, "Include și ședințele păstrate")), i.some(N => iasCatTineDeoparte(N, n.settings) > 0) && o.default.createElement("p", {
         className: "text-xs text-slate-400 px-3.5 -mt-1 mb-1"
-    }, "Ultimele ", iasRezerva(n.settings), " \u0219edin\u021Be ale fiec\u0103rui elev se p\u0103streaz\u0103 pentru preg\u0103tirea de dinaintea examenului. Bifeaz\u0103 dac\u0103 vrei s\u0103 intre \u0219i ele \xEEn plan."), i.map(N => {
+    }, "Ultimele ședințe păstrate nu intră în plan până la adeverință, după cum ai ales pe fișa fiecărui elev. Bifează dacă vrei să intre și ele, doar de data asta."), i.map(N => {
         let C = bw(n.sessions, N.id, N, r);
         return o.default.createElement("div", {
             key: N.id,
@@ -14385,7 +14529,7 @@ function e3({
                         "P\u0103streaz\u0103 \u0219edin\u021Be pentru examen")),
                 o.default.createElement("p", {
                     className: "text-xs mt-1.5", style: { color: "var(--muted-2)" }
-                }, "Oprit\u0103, planul programeaz\u0103 toate orele elevului, ca p\u0103n\u0103 la examen s\u0103 le aib\u0103 pe toate efectuate. Pornit\u0103, las\u0103 ultimele c\xE2teva neprogramate, pentru zilele dinaintea examenului."),
+                }, "Oprită, planul programează toate orele elevului, ca până la examen să le aibă pe toate efectuate. Pornită, ultimele câteva rămân păstrate până îi eliberezi adeverința, ca să le facă în zilele dinaintea examenului. Pe fișa fiecărui elev poți alege altfel: fără păstrare, sau altă cifră. Oricum ar fi, după ultimele ședințe elevul așteaptă adeverința ca să-l poți programa din nou."),
                 J.rezervaActiva ? o.default.createElement("div", { className: "mt-3" },
                     o.default.createElement(xe, {
                         label: "C\xE2te \u0219edin\u021Be p\u0103strezi"
@@ -15438,6 +15582,21 @@ function sS(n, e) {
     return 0
 }
 var u3 = [{
+    v: "v2.65.5.8",
+    titlu: "Adeverința, pe fiecare elev · disponibilitatea, și doar pe câteva zile",
+    puncte: [
+        "Orice elev, după ce își termină ședințele, are nevoie de adeverință ca să-l poți programa din nou. Până atunci, în Elevi are semnul „așteaptă adeverința”, iar pe fișă butonul „Am eliberat adeverința”. Adeverința nu se eliberează niciodată singură.",
+        "Pe formularul elevului, la Examene, alegi „Fără păstrare” (își face toate ședințele în ritmul lui, apoi așteaptă adeverința) sau „Păstrează ultimele” (ultimele N rămân păstrate până la adeverință: nu intră în plan și nici în sugestiile din calendar).",
+        "Câte păstrezi: cifra vine din Setări și o poți schimba pe fișă, doar la elevul acela. Cât e ca în Setări, le urmează și când le schimbi. Elevul la care n-ai ales nimic urmează Setările.",
+        "După adeverință: cu ultimele păstrate, fișa le numără („0 din 3, ultimele dinaintea examenului”) și le poți programa; fără păstrare, își ia câte ședințe vrea.",
+        "Ultimele păstrate nu se mai eliberează cu 1–5 zile înainte de examen, ci la adeverință — atunci ai timp să le programezi.",
+        "Programarea de mână nu se blochează: primești un avertisment și apeși din nou „Salvează”. Avertismentul nu mai apare la ședințele doar mutate — înainte putea spune și „una dintre ultimele 0 ședințe”.",
+        "În „Elevii tăi”, cei care așteaptă adeverința trec la „În așteptare”, cu motivul scris.",
+        "Examenul picat (14 zile, adeverința, minimum 3 ședințe) a rămas neschimbat.",
+        "Linkul de disponibilitate: elevul poate trimite și dacă a marcat doar câteva zile — nu mai e obligat să completeze toate zilele (sau toată luna, dacă s-a uitat la toată luna). Zilele pe care nu le-a marcat rămân pe fișă exact cum erau, inclusiv ce aveai tu trecut pe zile anume. Fără niciun răspuns, pagina îi cere măcar o zi."
+    ],
+    scurt: "Elevii pot trimite disponibilitatea și doar pentru câteva zile. Pe fișa elevului alegi dacă îi păstrezi ultimele ședințe până la adeverință."
+}, {
     v: "v2.64.5.7",
     titlu: "Elevii tăi: activi = cei pe care îi poți programa acum",
     puncte: [
@@ -17160,7 +17319,12 @@ function y3() {
         }))
     }
 
+    /* Adeverința eliberată: după un examen picat, legea cere minimum trei
+       ședințe; la cel care n-a dat încă examenul, se deschid ultimele
+       ședințe păstrate. */
     function Pe(I) {
+        let iasEl = n.students.find(x => x.id === I), iasDupaExamen = ho(iasEl),
+            iasH = !iasDupaExamen && iasTinutDeoparte(iasEl, n.sessions, n.settings);
         ce(F => ({
             ...F,
             students: F.students.map(V => V.id === I ? {
@@ -17168,7 +17332,7 @@ function y3() {
                 asteptare: !1,
                 adeverintaDin: Be()
             } : V)
-        })), Y(`Adeverin\u021B\u0103 eliberat\u0103. Poate fi programat \u2014 minimum ${vf} \u0219edin\u021Be p\xE2n\u0103 la examen.`)
+        })), Y(iasDupaExamen ? `Adeverin\u021B\u0103 eliberat\u0103. Poate fi programat \u2014 minimum ${vf} \u0219edin\u021Be p\xE2n\u0103 la examen.` : iasH && iasH.ramase > 0 ? "Adeverin\u021B\u0103 eliberat\u0103. Ultimele \u0219edin\u021Be se pot programa acum." : "Adeverin\u021B\u0103 eliberat\u0103. Poate fi programat din nou.")
     }
 
     function U(I, F, V) {
