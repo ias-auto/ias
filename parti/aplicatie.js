@@ -1,3 +1,17 @@
+/* Numărul lângă cuvânt, ca în română: 1 ședință, 19 ședințe, 20 de ședințe,
+   21 de ședințe, 101 ședințe, 120 de ședințe. „De" intră când ultimele două
+   cifre sunt 00 sau 20–99; la 0 și la numerele cu zecimale, nu. */
+function iasDe(n) {
+    let x = Number(n);
+    if (!Number.isInteger(x) || x === 0) return "";
+    let r = Math.abs(x) % 100;
+    return r === 0 || r >= 20 ? "de " : ""
+}
+function iasCu(n, unu, multe) {
+    if (n == null || n === "") return multe;
+    return Number(n) === 1 ? `1 ${unu}` : `${n} ${iasDe(n)}${multe}`
+}
+
 /* Unde ai atins ultima oară. Fereastra pornește din punctul acela, nu din
    mijlocul ecranului: se vede din ce ai deschis-o. */
 var IAS_ATINS = { x: 50, y: 50 };
@@ -949,18 +963,22 @@ function iasCatTineDeoparte(x, setari) {
     return P.fel === "ritm" || iasPastrareEliberata(x) ? 0 : P.nr
 }
 
-/* Așteaptă adeverința acum? I-au rămas de programat cel mult ultimele
-   păstrate (zero, fără păstrare: și-a programat toate ședințele) și nu are
-   încă adeverința. Cine n-a avut niciodată ședințe — un elev abia trecut în
-   aplicație — nu așteaptă nimic. Întoarce felul, cifra și câte i-au rămas. */
+/* Așteaptă adeverința acum? A FĂCUT toate ședințele de dinainte de
+   adeverință — toate, fără păstrare; toate în afară de ultimele păstrate,
+   cu păstrare — și nu are încă adeverința. Contează ședințele făcute, nu
+   cele doar programate: elevul cu 7 făcute din 15 și restul în calendar încă
+   merge la ședințe, n-are ce adeverință să aștepte. Cine n-a avut niciodată
+   ședințe — un elev abia trecut în aplicație — nu așteaptă nimic.
+   Întoarce felul, cifra, câte i-au rămas de programat și dacă le-a făcut pe
+   toate. */
 function iasTinutDeoparte(x, sesiuni, setari) {
     if (!x || x.withdrawn || x.perfectionare || ho(x) || x.examResult === "promovat") return null;
     if (iasPastrareEliberata(x)) return null;
-    let P = iasPastrareElev(x, setari), S = sesiuni || [];
-    if (!(iasImpartire(x, S, setari).total > 0)) return null;
-    let ramase = kf(x, S, setari);
-    if (ramase > P.nr) return null;
-    return { fel: P.fel, nr: P.nr, ramase: Math.max(0, ramase) }
+    let P = iasPastrareElev(x, setari), S = sesiuni || [], total = iasImpartire(x, S, setari).total;
+    if (!(total > 0)) return null;
+    let ramase = kf(x, S, setari), facute = S0(S, x.id);
+    if (ramase > P.nr || facute < total - P.nr) return null;
+    return { fel: P.fel, nr: P.nr, ramase: Math.max(0, ramase), facut: facute >= total }
 }
 
 function GA(n, e, t, iasSet) {
@@ -984,11 +1002,18 @@ function GA(n, e, t, iasSet) {
    O ședință deja programată, doar mutată, nu mai e întrebată. */
 function VA(n, e, t, a, iasSet) {
     if (!n || a) return null;
+    /* Una dintre ultimele păstrate: se spune oricând, și înainte ca celelalte
+       să fie făcute — altfel ai lua din ce ții pentru după adeverință. */
+    let K = iasCatTineDeoparte(n, iasSet);
+    if (K > 0 && !n.withdrawn && !ho(n) && n.examResult !== "promovat") {
+        let r = kf(n, e, iasSet);
+        if (r > 0 && r <= K) return `Atenție: ${n.name} are ${r === 1 ? "ultima ședință păstrată" : `ultimele ${r} ${iasDe(r)}ședințe păstrate`} până la adeverință, iar adeverința nu e încă eliberată. Apasă din nou „Salvează" ca s-o programezi oricum.`
+    }
+    /* Și-a făcut tot ce avea înainte de adeverință și n-o are încă. */
     let H = iasTinutDeoparte(n, e, iasSet);
-    if (!H) return null;
-    return H.ramase > 0
-        ? `Atenție: ${n.name} are ultimele ${H.ramase} ședințe păstrate până la adeverință, iar adeverința nu e încă eliberată. Apasă din nou „Salvează" ca s-o programezi oricum.`
-        : `Atenție: ${n.name} și-a programat toate ședințele, iar adeverința nu e încă eliberată. Apasă din nou „Salvează" ca s-o programezi oricum.`
+    return H && H.ramase <= 0
+        ? `Atenție: ${n.name} ${H.facut ? "și-a făcut toate ședințele" : "are toate ședințele programate"}, iar adeverința nu e încă eliberată. Apasă din nou „Salvează" ca s-o programezi oricum.`
+        : null
 }
 
 function Fw(n, e) {
@@ -3846,13 +3871,13 @@ function Lf({
     },
         iasZi ? o.default.createElement("span", {
             className: "inline-flex items-center",
-            title: t != null ? `Azi \xEEmpline\u0219te ${t} ani` : "Azi e ziua lui"
+            title: t != null ? `Azi împlinește ${iasCu(t, "an", "ani")}` : "Azi e ziua lui"
         }, o.default.createElement(au, {
             size: e,
             style: { color: "var(--accent)" }
         })) : null,
         iasSala ? o.default.createElement("span", {
-            title: `${iasSala} \u0219edin\u021Be efectuate \u2014 poate fi programat la teoretic`,
+            title: `${iasCu(iasSala, "ședință efectuată", "ședințe efectuate")} — poate fi programat la teoretic`,
             style: { alignSelf: "flex-start", marginTop: -2 }
         }, o.default.createElement(IasSemnNou, { size: e + 2 })) : null,
         iasProv ? o.default.createElement("span", {
@@ -6676,7 +6701,7 @@ function iasDataScurta(iso) {
 function iasDespreElev(x, n) {
     if (x.withdrawn) return x.enrollDate ? `înscris pe ${iasDataScurta(x.enrollDate)}` : "retras";
     let iasH = iasTinutDeoparte(x, n.sessions, n.settings);
-    if (iasH) return (iasH.ramase > 0 ? `păstrează ${iasH.ramase}` : "și-a programat toate ședințele") + " \u00B7 așteaptă adeverința";
+    if (iasH) return (iasH.ramase > 0 ? `păstrează ${iasH.ramase}` : iasH.facut ? "și-a făcut toate ședințele" : "are toate ședințele programate") + " \u00B7 așteaptă adeverința";
     let iasS = n.settings ? iasSaptamanaStat(n.settings) : null;
     if (iasS && !ho(x) && !(x.examResult === "promovat" && !x.perfectionare) && iasGrupaElev(x, n.settings, iasS, n.sessions) === "asteptare") {
         let iasDupa = iasZiDupaSaptamana(x, n.settings, iasS), iasPoate = iasDupa ? ` · poate ${iasZiScurt(iasDupa)}` : "";
@@ -6687,7 +6712,7 @@ function iasDespreElev(x, n) {
 }
 
 function iasDespreElevCurs(x, n) {
-    if (x.perfectionare) return `perfecționare · ${S0(n.sessions, x.id)} ședințe făcute`;
+    if (x.perfectionare) return `perfecționare · ${iasCu(S0(n.sessions, x.id), "ședință făcută", "ședințe făcute")}`;
     let e = iasEtapaElev(x);
     if (e === "permis") {
         let d = iasZiPermis(x), s = iasSustineri(x, "practic");
@@ -6695,13 +6720,13 @@ function iasDespreElevCurs(x, n) {
     }
     if (e === "asteptare") {
         let r = Dw(x).ramase;
-        return r > 0 ? `adeverința peste ${r} ${r === 1 ? "zi" : "zile"}` : "poate primi adeverința"
+        return r > 0 ? `adeverința peste ${iasCu(r, "zi", "zile")}` : "poate primi adeverința"
     }
     if (e === "traseu") return `traseu · ${fo(x.examDate)}`;
-    if (e === "teoretic") return `teoretic luat · ${S0(n.sessions, x.id)} ședințe făcute`;
+    if (e === "teoretic") return `teoretic luat · ${iasCu(S0(n.sessions, x.id), "ședință făcută", "ședințe făcute")}`;
     if (e === "sala") return `sală · ${fo(x.theoryExamDate)}`;
     let f = S0(n.sessions, x.id);
-    return (iasAsteaptaSala(x, n.sessions, n.settings) ? "gata de teoretic · " : "") + `${f} ${f === 1 ? "ședință făcută" : "ședințe făcute"}`
+    return (iasAsteaptaSala(x, n.sessions, n.settings) ? "gata de teoretic · " : "") + `${iasCu(f, "ședință făcută", "ședințe făcute")}`
 }
 
 /* Borna kilometrică de pe marginea drumului: albă, cu capul roșu, ca pe
@@ -6757,7 +6782,7 @@ function IasVitezometru({ titlu: iasTitlu, date: d, pornit: iasPornit }) {
             rata == null ? "—" : Math.round(rata * 100) + "%"),
         E("div", { className: "text-xs", style: { color: "var(--muted-2)" } }, rata == null ? "nicio susținere încă" : "promovare"),
         rata == null ? null : E("div", { className: "text-xs mt-2", style: { color: "var(--muted)", lineHeight: 1.45 } },
-            `${d.promovati} ${d.promovati === 1 ? "promovat" : "promovați"} din ${d.sustineri} ${d.sustineri === 1 ? "susținere" : "susțineri"}`,
+            `${iasCu(d.promovati, "promovat", "promovați")} din ${iasCu(d.sustineri, "susținere", "susțineri")}`,
             E("br"),
             E("b", { style: { color: "var(--text-2)", fontWeight: 600 } }, d.prima), " din prima"))
 }
@@ -6867,7 +6892,7 @@ function IasInelElevi({ S, aleasa: iasAleasa, onAlege: iasAlege, pornit: iasPorn
             E("div", { className: "font-mono-time font-semibold", "data-ias-stat-centru": "", style: { fontSize: 44, lineHeight: 1, color: g ? g.cul : "var(--text)", transition: "color .25s" } }, k),
             E("div", { className: "text-xs", style: { color: "var(--muted)", marginTop: 6 } }, g ? g.nume.toLowerCase() : k === 1 ? "elev" : "elevi"),
             E("div", { className: "text-xs font-mono-time", style: { color: "var(--muted-2)", marginTop: 2 } },
-                g ? (tot ? Math.round(k / tot * 100) : 0) + "% din total" : `${S.grupe.activi.length} activi`)))
+                g ? (tot ? Math.round(k / tot * 100) : 0) + "% din total" : `${iasCu(S.grupe.activi.length, "activ", "activi")}`)))
 }
 
 /* Drumul spre permis: un drum care coboară, cu o bornă la fiecare etapă. */
@@ -6900,7 +6925,7 @@ function IasDrumPermis({ S, n, aleasa: iasAleasa, onAlege: iasAlege, onFisa: ias
             if (id === "asteptare") {
                 if (!L.length) return "după un traseu picat";
                 let r = Math.min(...L.map(x => Dw(x).ramase));
-                return r > 0 ? `prima adeverință peste ${r} ${r === 1 ? "zi" : "zile"}` : "pot primi adeverința"
+                return r > 0 ? `prima adeverință peste ${iasCu(r, "zi", "zile")}` : "pot primi adeverința"
             }
             let p = L.filter(x => iasSustineri(x, "practic") <= 1).length;
             return L.length ? `${p} din prima încercare` : "linia de sosire"
@@ -6912,7 +6937,7 @@ function IasDrumPermis({ S, n, aleasa: iasAleasa, onAlege: iasAlege, onFisa: ias
                 bucata(!0, !1),
                 E("span", { style: { position: "absolute", left: 18, width: 30, top: 9, display: "flex", justifyContent: "center", color: "#fff" } }, E(ar, { size: 17 }))),
             E("span", { className: "text-xs", style: { color: "var(--muted-2)" } },
-                peDrum ? `${peDrum} ${peDrum === 1 ? "elev" : "elevi"} pe drum` : "Niciun elev pe drum încă")),
+                peDrum ? `${iasCu(peDrum, "elev", "elevi")} pe drum` : "Niciun elev pe drum încă")),
         IAS_ETAPE.map((et, i) => {
             let L = S.etape[et.id], k = L.length, desc = iasAleasa === et.id;
             return E("div", { key: et.id, className: "flex", style: { position: "relative" }, "data-ias-stat-borna": et.id },
@@ -6967,7 +6992,7 @@ function IasDrumPermis({ S, n, aleasa: iasAleasa, onAlege: iasAlege, onFisa: ias
                     }
                 }))),
         S.perf || S.grupe.retrasi.length ? E("p", { className: "text-xs", style: { color: "var(--muted-2)", marginTop: 10 } },
-            [S.perf ? `${S.perf} la perfecționare — au deja permis` : "", S.grupe.retrasi.length ? `${S.grupe.retrasi.length} ${S.grupe.retrasi.length === 1 ? "retras" : "retrași"}` : ""].filter(Boolean).join(" · "),
+            [S.perf ? `${S.perf} la perfecționare — au deja permis` : "", S.grupe.retrasi.length ? `${iasCu(S.grupe.retrasi.length, "retras", "retrași")}` : ""].filter(Boolean).join(" · "),
             " — nu sunt pe drum.") : null)
 }
 
@@ -7007,7 +7032,7 @@ function IasElevii({ open: iasDeschis, data: n, onClose: iasInchide, onOpenStude
                                    veni săptămâna asta. */
                                 iasIndisp = S.grupe.asteptare.length - S.dupaExamen - S.pastrati,
                                 sub = x.id === "activi" ? "pot fi programați" :
-                                    x.id === "asteptare" ? ([S.dupaExamen ? `${S.dupaExamen} după examen` : "", S.pastrati ? `${S.pastrati} așteaptă adeverința` : "", iasIndisp ? `${iasIndisp} ${iasIndisp === 1 ? "indisponibil" : "indisponibili"}` : ""].filter(Boolean).join(" · ") || "nimeni acum") :
+                                    x.id === "asteptare" ? ([S.dupaExamen ? `${S.dupaExamen} după examen` : "", S.pastrati ? `${S.pastrati} așteaptă adeverința` : "", iasIndisp ? `${iasCu(iasIndisp, "indisponibil", "indisponibili")}` : ""].filter(Boolean).join(" · ") || "nimeni acum") :
                                     x.id === "promovati" ? "au permis" : "au renunțat";
                             return E("button", {
                                 key: x.id, onClick: () => iasAlegeGrupa(sel ? null : x.id), "data-ias-stat-grupa": x.id, "aria-pressed": sel ? "true" : "false",
@@ -7041,6 +7066,121 @@ function IasElevii({ open: iasDeschis, data: n, onClose: iasInchide, onOpenStude
                 E(IasAnulElevilor, { luni: S.luni, pornit: iasPornit }))))
 }
 
+/* Fila deschisă pe Acasă. Ține minte alegerea cât timp aplicația e deschisă;
+   la o pornire nouă, Astăzi. */
+var iasTabAcasa = { ales: "azi" };
+
+/* Pictogramele filelor de pe Acasă. Fiecare spune singură ce e: calendarul
+   cu ziua de azi, semnul de pericol, volanul și ecranul de la sală (cu
+   tichia de absolvent: examen), steluța „gata de teoretic" — aceeași ca pe
+   numele elevilor —, fișa de completat și graficul. */
+function IasPictoAcasa({ fel: iasF, zi: iasZ }) {
+    let E = o.default.createElement,
+        svg = (...c) => E("svg", {
+            width: 28, height: 28, viewBox: "0 0 32 32", "aria-hidden": "true",
+            style: { display: "block", overflow: "visible" }
+        }, ...c),
+        tichie = () => E("g", null,
+            E("path", { d: "M25 1.6 L31.6 5 L25 8.4 L18.4 5 Z", fill: "var(--violet)" }),
+            E("path", { d: "M21 6.6 V9.6 Q25 12 29 9.6 V6.6 L25 8.6 Z", fill: "var(--violet)", opacity: .78 }),
+            E("path", { d: "M30.9 5.4 V10.2", stroke: "var(--violet)", strokeWidth: 1.4, strokeLinecap: "round" }));
+    if (iasF === "azi") return svg(
+        E("rect", { x: 3.5, y: 6, width: 25, height: 23, rx: 4.5, fill: "var(--surface)" }),
+        E("path", { d: "M3.5 10.5 a4.5 4.5 0 0 1 4.5 -4.5 h16 a4.5 4.5 0 0 1 4.5 4.5 v3 H3.5 Z", fill: "#e5484d" }),
+        E("rect", { x: 3.5, y: 6, width: 25, height: 23, rx: 4.5, fill: "none", stroke: "var(--text-2)", strokeWidth: 2 }),
+        E("path", { d: "M10.5 3 V8.6 M21.5 3 V8.6", stroke: "var(--text-2)", strokeWidth: 2.6, strokeLinecap: "round" }),
+        E("text", {
+            x: 16, y: 25.6, textAnchor: "middle", fontSize: 11.5, fontWeight: 800,
+            fontFamily: "system-ui, -apple-system, sans-serif", fill: "var(--text)"
+        }, iasZ));
+    if (iasF === "atentie") return svg(
+        E("path", {
+            d: "M16 3 L29.8 27 Q30.3 28.2 29 28.2 L3 28.2 Q1.7 28.2 2.2 27 Z",
+            fill: "#ffffff", stroke: "#d0021b", strokeWidth: 3.2, strokeLinejoin: "round"
+        }),
+        E("rect", { x: 14.55, y: 11, width: 2.9, height: 9.4, rx: 1.45, fill: "#111" }),
+        E("circle", { cx: 16, cy: 23.7, r: 1.75, fill: "#111" }));
+    if (iasF === "practic") return svg(
+        E("circle", { cx: 14, cy: 18, r: 10.2, fill: "none", stroke: "var(--text-2)", strokeWidth: 3 }),
+        E("path", { d: "M4.6 16.6 Q14 20.6 23.4 16.6 M14 20 V27.4", fill: "none", stroke: "var(--text-2)", strokeWidth: 3, strokeLinecap: "round" }),
+        E("circle", { cx: 14, cy: 18, r: 3.4, fill: "var(--text-2)" }),
+        tichie());
+    if (iasF === "teoretic") return svg(
+        E("rect", { x: 2, y: 8, width: 23, height: 15.5, rx: 2.6, fill: "var(--sky-soft)", stroke: "var(--sky)", strokeWidth: 2.2 }),
+        E("path", { d: "M9.5 28.4 H17.5 M13.5 23.5 V28.4", stroke: "var(--sky)", strokeWidth: 2.2, strokeLinecap: "round" }),
+        E("path", { d: "M6.2 13.2 l2.1 2.2 l3.6 -3.9", fill: "none", stroke: "var(--ok)", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" }),
+        E("path", { d: "M14.6 13.4 H20.6 M6.6 19 H20.6", stroke: "var(--sky)", strokeWidth: 1.9, strokeLinecap: "round", opacity: .6 }),
+        tichie());
+    if (iasF === "sala") return E("span", { style: { display: "block", padding: 1 } }, E(IasSemnNou, { size: 26 }));
+    if (iasF === "scolarizare") return svg(
+        E("path", {
+            d: "M7 3.5 H18.6 L24.5 9.4 V27 a1.9 1.9 0 0 1 -1.9 1.9 H7 a1.9 1.9 0 0 1 -1.9 -1.9 V5.4 a1.9 1.9 0 0 1 1.9 -1.9 Z",
+            fill: "var(--surface)", stroke: "var(--text-2)", strokeWidth: 2, strokeLinejoin: "round"
+        }),
+        E("path", { d: "M18.6 3.5 V9.4 H24.5", fill: "none", stroke: "var(--text-2)", strokeWidth: 2, strokeLinejoin: "round" }),
+        E("path", { d: "M9.4 13.2 H17.6 M9.4 17.6 H15.4 M9.4 22 H12.6", stroke: "var(--muted-2)", strokeWidth: 1.9, strokeLinecap: "round" }),
+        E("g", { transform: "rotate(40 23 20)" },
+            E("rect", { x: 20.8, y: 9.5, width: 4.4, height: 14.5, rx: 1, fill: "#f5a623" }),
+            E("rect", { x: 20.8, y: 9.5, width: 4.4, height: 2.8, rx: 1, fill: "#e5484d" }),
+            E("path", { d: "M20.8 24 L23 28.6 L25.2 24 Z", fill: "#f3d7a6" }),
+            E("path", { d: "M22.3 27.1 L23 28.6 L23.7 27.1 Z", fill: "#3b2a12" })));
+    return svg(
+        E("path", { d: "M3.5 28.4 H28.5", stroke: "var(--muted-2)", strokeWidth: 2, strokeLinecap: "round" }),
+        E("rect", { x: 5.5, y: 17, width: 5.4, height: 9.4, rx: 1.6, fill: "var(--accent)", opacity: .5 }),
+        E("rect", { x: 13.3, y: 11, width: 5.4, height: 15.4, rx: 1.6, fill: "var(--accent)", opacity: .78 }),
+        E("rect", { x: 21.1, y: 4.6, width: 5.4, height: 21.8, rx: 1.6, fill: "var(--accent)" }))
+}
+
+/* O filă: pictograma, numărul (roșu la ce cere atenție, violet când ai un
+   rezultat de examen de notat) și strălucirea chihlimbarie a celei deschise.
+   Fila goală se vede stinsă, dar se poate deschide oricând. */
+function IasTabAcasa({ tab: T, ales: A, zi: Z, onAlege: F }) {
+    let iasGoala = T.nr === 0 && !T.mereu,
+        iasFond = T.ton === "rosu" ? "#d0342c" : T.ton === "violet" ? "#6d3fd4" : "var(--accent)",
+        iasScris = T.ton === "rosu" || T.ton === "violet" ? "#ffffff" : "#2a1800";
+    return o.default.createElement("button", {
+        type: "button",
+        role: "tab",
+        "aria-selected": A ? "true" : "false",
+        "aria-label": T.nr ? `${T.nume} \xB7 ${T.nr}` : T.nume,
+        title: T.nume,
+        "data-ias-tab": T.id,
+        onClick: F,
+        className: "relative flex items-center justify-center active:scale-95 transition-transform",
+        style: {
+            height: 50, borderRadius: 14, padding: 0,
+            background: A ? "var(--accent-soft)" : "var(--surface)",
+            border: `1.5px solid ${A ? "var(--accent)" : "var(--line)"}`,
+            boxShadow: A ? "0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent), 0 6px 16px -8px var(--accent)" : "none",
+            transition: "background .18s, border-color .18s, box-shadow .18s"
+        }
+    }, o.default.createElement("span", {
+        style: {
+            display: "flex",
+            opacity: iasGoala && !A ? .4 : 1,
+            filter: iasGoala && !A ? "grayscale(.7)" : "none"
+        }
+    }, o.default.createElement(IasPictoAcasa, { fel: T.id, zi: Z })),
+    T.nr > 0 ? o.default.createElement("span", {
+        "data-ias-tab-nr": "",
+        className: "font-mono-time",
+        style: {
+            position: "absolute", top: -7, right: -5,
+            minWidth: 18, height: 18, padding: "0 5px", borderRadius: 99,
+            background: iasFond, color: iasScris,
+            fontSize: 10.5, fontWeight: 700, lineHeight: "18px", textAlign: "center",
+            boxShadow: "0 0 0 2px var(--bg)"
+        }
+    }, T.nr > 99 ? "99+" : T.nr) : null,
+    A ? o.default.createElement("span", {
+        "aria-hidden": "true",
+        style: {
+            position: "absolute", bottom: -8, left: "50%", width: 18, height: 3,
+            marginLeft: -9, borderRadius: 3, background: "var(--accent)"
+        }
+    }) : null)
+}
+
 function zk({
     data: n,
     onOpenSession: e,
@@ -7053,10 +7193,10 @@ function zk({
     onGoToSettings: iasLaSetari,
     onOpenScolarizare: iasLaScolarizare
 }) {
-    let [iasSalaDesfacuta, iasDesfaSala] = (0, o.useState)(!1),
-        [iasPromovatiDesfacuti, iasDesfaPromovati] = (0, o.useState)(!1),
+    let [iasPromovatiDesfacuti, iasDesfaPromovati] = (0, o.useState)(!1),
         [iasActiuni, iasCereActiuni] = (0, o.useState)(!1),
-        [iasStat, iasCereStat] = (0, o.useState)(!1);
+        [iasStat, iasCereStat] = (0, o.useState)(!1),
+        [iasTab, iasPuneTab] = (0, o.useState)(iasTabAcasa.ales);
     let l = Be(),
         u = l.slice(0, 7),
         d = n.sessions.filter(z => z.date === l && z.status !== "cancelled").sort((z, q) => z.startMin - q.startMin),
@@ -7129,11 +7269,11 @@ function zk({
             className: "text-slate-500"
         }, z), o.default.createElement("span", {
             className: "text-slate-400"
-        }, ge, " sus\u021Bineri \xB7 ", o.default.createElement("span", {
+        }, iasCu(ge, "susținere", "susțineri"), " · ", o.default.createElement("span", {
             className: "text-emerald-600"
-        }, q, " promovate"), " \xB7 ", o.default.createElement("span", {
+        }, iasCu(q, "promovată", "promovate")), " · ", o.default.createElement("span", {
             className: "text-red-500"
-        }, de, " respinse"))), o.default.createElement("div", {
+        }, iasCu(de, "respinsă", "respinse")))), o.default.createElement("div", {
             className: "h-1.5 rounded-full bg-slate-100 overflow-hidden flex"
         }, ye > 0 && o.default.createElement("div", {
             className: "h-full bg-emerald-500",
@@ -7147,6 +7287,28 @@ function zk({
             }
         })))
     }
+    /* Ce intră în fiecare filă de pe Acasă — aceleași condiții ca până acum,
+       numărate o dată, ca să se vadă și pe pictograme. */
+    let iasGata = n.students
+            .map(z => ({ elev: z, cate: iasAsteaptaSala(z, n.sessions, n.settings) }))
+            .filter(z => z.cate > 0)
+            .sort((z, q) => q.cate - z.cate),
+        iasProv = n.students.filter(iasProvizoriu),
+        iasTeoAzi = S.filter(x => x.kind === "teoretic" && x.date === l),
+        iasSpala = iasExamenMaine(n, l).length > 0 && !iasSpalatPus(n, l),
+        iasNrAtentie = (y > 0 ? 1 : 0) + (iasTeoAzi.length ? 1 : 0) + (iasSpala ? 1 : 0) + (h > 0 ? 1 : 0) + ne.length,
+        iasExPr = S.filter(x => x.kind === "practic"),
+        iasExTe = S.filter(x => x.kind === "teoretic"),
+        iasTaburi = [
+            { id: "azi", nume: "Ast\u0103zi", nr: d.length, mereu: !0 },
+            { id: "atentie", nume: "Necesit\u0103 aten\u021Bie", nr: iasNrAtentie, ton: "rosu" },
+            { id: "practic", nume: "Examene practice", nr: iasExPr.length, ton: iasExPr.some(x => x.due) ? "violet" : "" },
+            { id: "teoretic", nume: "Examene teoretice", nr: iasExTe.length },
+            { id: "sala", nume: "Gata de teoretic", nr: iasGata.length },
+            { id: "scolarizare", nume: "\u0218colariz\u0103ri de completat", nr: iasProv.length },
+            { id: "stat", nume: "Statistici", nr: null, mereu: !0 }
+        ],
+        iasAlegeTab = iasId => { iasTabAcasa.ales = iasId, iasPuneTab(iasId) };
     return o.default.createElement("div", {
         className: "pb-4"
     }, o.default.createElement("div", {
@@ -7176,7 +7338,7 @@ function zk({
            deschide ceva. */
         onClick: () => iasCereStat(!0),
         "data-ias-card-elevi": "",
-        "aria-label": `${n.students.length} elevi — vezi statistica`,
+        "aria-label": `${iasCu(n.students.length, "elev", "elevi")} — vezi statistica`,
         className: "relative bg-white rounded-xl border border-slate-200 px-2 py-3 text-center active:scale-95 transition-transform"
     }, o.default.createElement("svg", {
         width: 12, height: 10, viewBox: "0 0 12 10", "aria-hidden": "true",
@@ -7210,135 +7372,42 @@ function zk({
                 className: "text-xs text-amber-600 mt-0.5"
             }, "la volan azi"))
     })()),
-    /* Elevii care au strâns destule ședințe și n-au încă o dată la sală.
-       Atingi rândul și se deschide fișa lui, drept la Examene. Contorul urcă
-       pe măsură ce mai faci ședințe cu el. */
-    (() => {
-        let iasGata = n.students
-            .map(z => ({ elev: z, cate: iasAsteaptaSala(z, n.sessions, n.settings) }))
-            .filter(z => z.cate > 0)
-            .sort((z, q) => q.cate - z.cate);
-        if (!iasGata.length) return null;
-        /* Cardurile de deasupra n-au margine dedesubt, așa că blocul se lipea
-           de ele. Îi dăm aceeași respirație ca între celelalte secțiuni. */
-        return o.default.createElement("div", { className: "px-4 mt-3 mb-4" },
-            o.default.createElement("div", {
-                className: "rounded-2xl overflow-hidden",
-                style: { border: "1px solid var(--accent-line)", background: "var(--accent-soft)" }
-            },
-                /* Titlul e un buton: lista se strânge sub el. Cu nouă elevi gata
-                   de sală îți lua tot ecranul și nu mai vedeai nimic altceva. Se
-                   deschide strânsă, fiindcă ce contează e numărul — pe cine
-                   anume cauți abia când te apuci de telefoane. */
-                o.default.createElement("button", {
-                    onClick: () => iasDesfaSala(!iasSalaDesfacuta),
-                    className: "w-full px-3.5 py-3 text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5",
-                    style: { color: "var(--accent-ink)" }
-                }, o.default.createElement(IasSemnNou, { size: 15 }),
-                    o.default.createElement("span", { className: "flex-1 text-left" },
-                        iasGata.length === 1 ? "Gata de teoretic" : `${iasGata.length} gata de teoretic`),
-                    o.default.createElement(un, {
-                        size: 14, className: "shrink-0",
-                        style: {
-                            transform: iasSalaDesfacuta ? "rotate(90deg)" : "none",
-                            transition: "transform .2s"
-                        }
-                    })),
-                iasSalaDesfacuta && iasGata.map(z => o.default.createElement("button", {
-                    key: z.elev.id,
-                    /* Fișa se deschide după identificatorul elevului, nu după obiectul lui:
-                       aplicația ține minte cine e deschis printr-un id. */
-                    onClick: () => iasLaExamene && iasLaExamene(z.elev.id),
-                    className: "w-full flex items-center gap-2 px-3.5 py-2.5 text-left active:opacity-70"
-                },
-                    o.default.createElement("span", { className: "flex-1 min-w-0" },
-                        o.default.createElement("span", {
-                            className: "block text-sm font-medium truncate text-slate-900"
-                        }, z.elev.name),
-                        o.default.createElement("span", {
-                            className: "block text-xs", style: { color: "var(--accent-ink)" }
-                        }, z.cate, " \u0219edin\u021Be efectuate \u2014 a\u0219teapt\u0103 programare la sal\u0103")),
-                    o.default.createElement(un, { size: 15, className: "shrink-0", style: { color: "var(--accent)" } })))))
-    })(),
-    /* Elevii cu școlarizarea provizorie: îți amintește să notezi ce au plătit
-       la școală. Atingi rândul și se deschide completarea. */
-    (() => {
-        let iasProv = n.students.filter(iasProvizoriu);
-        if (!iasProv.length) return null;
-        return o.default.createElement("div", { className: "px-4 mt-3 mb-4", "data-ias-acasa-provizorii": iasProv.length },
-            o.default.createElement("div", {
-                className: "rounded-2xl overflow-hidden",
-                style: { border: "1px solid var(--line)", background: "var(--surface)" }
-            },
-                o.default.createElement("div", {
-                    className: "px-3.5 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide flex items-center gap-1.5",
-                    style: { color: "var(--muted)" }
-                }, o.default.createElement(IasSemnProvizoriu, { size: 16 }),
-                    iasProv.length === 1 ? "\u0218colarizare de completat" : `${iasProv.length} \u0219colariz\u0103ri de completat`),
-                iasProv.map(z => o.default.createElement("button", {
-                    key: z.id,
-                    onClick: () => iasLaScolarizare && iasLaScolarizare(z.id),
-                    className: "w-full flex items-center gap-2 px-3.5 py-2.5 text-left active:opacity-70"
-                },
-                    o.default.createElement("span", { className: "flex-1 min-w-0" },
-                        o.default.createElement("span", { className: "block text-sm font-medium truncate text-slate-900" }, z.name),
-                        o.default.createElement("span", { className: "block text-xs", style: { color: "var(--muted-2)" } },
-                            "Ce a pl\u0103tit la \u0219coal\u0103? P\u00E2n\u0103 afli: ", Number(z.scolarizare.ore) || 0, " incluse")),
-                    o.default.createElement(un, { size: 15, className: "shrink-0", style: { color: "var(--muted-2)" } })))))
-    })(), o.default.createElement("div", {
-        className: "px-4 mt-5"
+    /* Secțiunile de pe Acasă stau ca file, pe un singur rând: câte o
+       pictogramă pentru fiecare, cu numărul a ce e în ea. Una e mereu
+       deschisă — la pornirea aplicației, Astăzi. Dacă pleci din altă filă
+       (pe fișa unui elev, de pildă) și te întorci, o găsești tot deschisă. */
+    o.default.createElement("div", {
+        className: "px-4 mt-4",
+        role: "tablist",
+        "aria-label": "Sec\u021Biuni",
+        "data-ias-taburi-acasa": ""
     }, o.default.createElement("div", {
-        className: "text-xs font-medium text-slate-400 uppercase tracking-wide mb-2"
-    }, "Ast\u0103zi"), d.length === 0 ? o.default.createElement("div", {
-        className: "bg-white rounded-xl border border-dashed border-slate-200 text-center py-6 text-sm text-slate-400"
-    }, "Nicio \u0219edin\u021B\u0103 programat\u0103 ast\u0103zi.") : o.default.createElement("div", {
-        className: "space-y-1.5"
-    }, d.map(z => o.default.createElement("button", {
-        key: z.id,
-        onClick: () => e("edit", z),
-        className: "w-full flex items-center justify-between bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 text-left active:bg-slate-50"
-    }, o.default.createElement("div", {
-        className: "flex items-center gap-3 min-w-0"
-    }, o.default.createElement("span", {
-        className: "font-mono-time text-xs text-slate-400 shrink-0"
-    }, Se(z.startMin)), o.default.createElement("span", {
-        className: "min-w-0"
-    }, o.default.createElement("span", {
-        className: "block text-sm font-medium text-slate-900 truncate"
-    }, X(z.studentId), o.default.createElement(Lf, {
-        student: n.students.find(iasE => iasE.id === z.studentId),
-        size: 13,
-                sesiuni: n.sessions,
-                setari: n.settings
-            }), z.otherInstructor && o.default.createElement("span", {
-        className: "ml-1.5 text-xs font-normal text-violet-600"
-    }, "\xB7 ", z.instructorName || "alt instr.")), z.location && o.default.createElement("span", {
-        className: "block text-xs text-slate-400 truncate"
-    }, z.location))),
-    /* Notița, și pe cardurile de pe Acasă: aici te uiți dimineața, înainte să
-       pleci, deci tot ce ai scris despre ședință trebuie să fie la vedere. */
-    (() => {
-        let iasN = iasNotitaDeCard(z, n.students.find(iasE => iasE.id === z.studentId));
-        return iasN ? o.default.createElement("div", {
-            className: "flex-1 min-w-0 px-2.5 self-center",
-            style: { maxWidth: 240, minWidth: 36 }
-        }, o.default.createElement("span", {
-            className: "block text-xs truncate",
-            style: {
-                color: "var(--muted-2)", fontStyle: "italic",
-                opacity: iasN.aElevului ? .8 : 1
-            }
-        }, iasN.text)) : null
-    })(),
-    o.default.createElement(I0, {
-        status: z.status
-    }))))), Y && o.default.createElement("div", {
-        className: "px-4 mt-5"
-    }, o.default.createElement("div", {
-        className: "text-xs font-medium text-slate-400 uppercase tracking-wide mb-2"
-    }, "Necesit\u0103 aten\u021Bie"), o.default.createElement("div", {
-        className: "space-y-1.5"
-    }, y > 0 && o.default.createElement("button", {
+        style: { display: "grid", gridTemplateColumns: `repeat(${iasTaburi.length}, minmax(0, 1fr))`, gap: 6 }
+    }, iasTaburi.map(iasT => o.default.createElement(IasTabAcasa, {
+        key: iasT.id,
+        tab: iasT,
+        ales: iasTab === iasT.id,
+        zi: R.getDate(),
+        onAlege: () => iasAlegeTab(iasT.id)
+    })))), o.default.createElement("div", {
+        className: "px-4 mt-4",
+        role: "tabpanel",
+        "data-ias-panou-acasa": iasTab
+    }, (() => {
+        let iasTitlu = (t2, dreapta) => o.default.createElement("div", {
+                className: "flex items-baseline justify-between gap-2 mb-2"
+            }, o.default.createElement("div", {
+                className: "text-xs font-medium text-slate-400 uppercase tracking-wide"
+            }, t2), dreapta ? o.default.createElement("span", {
+                className: "text-xs text-slate-400 shrink-0"
+            }, dreapta) : null),
+            iasGol = t2 => o.default.createElement("div", {
+                className: "bg-white rounded-xl border border-dashed border-slate-200 text-center py-6 text-sm text-slate-400"
+            }, t2),
+            iasPanou = (t2, dreapta, continut) => o.default.createElement(o.default.Fragment, null, iasTitlu(t2, dreapta), continut);
+        if (iasTab === "atentie") return iasPanou("Necesit\u0103 aten\u021Bie", null, iasNrAtentie ? o.default.createElement("div", {
+            className: "space-y-1.5"
+        }, y > 0 && o.default.createElement("button", {
         onClick: () => e("edit", b),
         className: "w-full flex items-center gap-2.5 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-left"
     }, o.default.createElement(Xn, {
@@ -7346,7 +7415,7 @@ function zk({
         className: "text-amber-600 shrink-0"
     }), o.default.createElement("span", {
         className: "text-sm text-amber-700 flex-1"
-    }, y, " \u0219edin\u021Be a\u0219teapt\u0103 confirmare"), o.default.createElement(un, {
+    }, iasCu(y, "ședință așteaptă confirmare", "ședințe așteaptă confirmare")), o.default.createElement(un, {
         size: 15,
         className: "text-amber-600 shrink-0"
     })), (() => {
@@ -7364,7 +7433,7 @@ function zk({
             className: "text-sm flex-1", style: { color: "var(--info)" }
         }, iasAzi.length === 1
             ? `${iasAzi[0].student.name} d\u0103 azi examenul teoretic` + (iasAzi[0].student.theoryExamOra != null && iasAzi[0].student.theoryExamOra !== "" ? `, la ${Se(Number(iasAzi[0].student.theoryExamOra))}` : "")
-            : `${iasAzi.length} elevi dau azi examenul teoretic`),
+            : `${iasCu(iasAzi.length, "elev", "elevi")} dau azi examenul teoretic`),
         o.default.createElement(un, {
             size: 15, className: "shrink-0", style: { color: "var(--info)" }
         }))
@@ -7384,7 +7453,7 @@ function zk({
         }), o.default.createElement("span", { className: "flex-1 min-w-0" },
             o.default.createElement("span", {
                 className: "block text-sm truncate", style: { color: "var(--sky)" }
-            }, iasCine.length === 1 ? `M\xE2ine e examenul lui ${iasCine[0].name}` : `M\xE2ine sunt ${iasCine.length} elevi la examen`),
+            }, iasCine.length === 1 ? `Mâine e examenul lui ${iasCine[0].name}` : `Mâine sunt ${iasCu(iasCine.length, "elev", "elevi")} la examen`),
             o.default.createElement("span", {
                 className: "block text-xs", style: { color: "var(--muted)" }
             }, "Pune azi o or\u0103 liber\u0103, s\u0103 speli ma\u0219ina")),
@@ -7399,51 +7468,10 @@ function zk({
         className: "text-amber-600 shrink-0"
     }), o.default.createElement("span", {
         className: "text-sm text-amber-700 flex-1"
-    }, h, " \u0219edin\u021Be trecute f\u0103r\u0103 status final"), o.default.createElement(un, {
+    }, iasCu(h, "ședință trecută fără status final", "ședințe trecute fără status final")), o.default.createElement(un, {
         size: 15,
         className: "text-amber-600 shrink-0"
-    })), (() => {
-        /* Examenele, grupate pe feluri: practicul îți ocupă ziua cu ședințe,
-           teoreticul nu — n-au ce căuta amestecate într-o singură înșiruire,
-           mai ales când ai zece elevi deodată. Fiecare grup se desface la
-           atingere, ca să nu-ți umple ecranul.
-
-           Cele la care trebuie să notezi rezultatul rămân la vedere oricum:
-           acelea chiar cer ceva de la tine azi. */
-        let iasGrup = (fel, titlu) => {
-            let ale = S.filter(x => x.kind === fel);
-            if (!ale.length) return null;
-            let deNotat = ale.filter(x => x.due),
-                restul = ale.filter(x => !x.due),
-                /* La teoretic se scrie și ora, dacă a fost trecută pe fișă. */
-                iasOraTeo = z => z.kind === "teoretic" && z.student.theoryExamOra != null && z.student.theoryExamOra !== "" ? `, ${Se(Number(z.student.theoryExamOra))}` : "",
-                iasRand = (z, q) => o.default.createElement("button", {
-                    key: `${z.student.id}_${z.kind}_${q}`,
-                    onClick: () => i(z.student.id),
-                    className: "w-full flex items-center gap-2.5 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-left",
-                    style: z.due ? { borderColor: "var(--violet)" } : void 0
-                }, o.default.createElement(ni, {
-                    size: 15, className: "shrink-0",
-                    style: { color: z.due ? "var(--violet)" : "var(--muted-2)" }
-                }), o.default.createElement("span", { className: "flex-1 min-w-0" },
-                    o.default.createElement("span", {
-                        className: "block text-sm text-slate-700 truncate"
-                    }, z.student.name, " \xB7 ", qe(z.date), iasOraTeo(z)),
-                    z.due && o.default.createElement("span", {
-                        className: "block text-xs", style: { color: "var(--violet)" }
-                    }, "noteaz\u0103 rezultatul \u2014 promovat sau respins")),
-                    z.due && o.default.createElement(un, {
-                        size: 15, className: "shrink-0", style: { color: "var(--violet)" }
-                    }));
-            return o.default.createElement("div", { key: fel, className: "space-y-1.5" },
-                deNotat.map(iasRand),
-                restul.length ? o.default.createElement(Jn, {
-                    title: `${titlu} \xB7 ${restul.length}`,
-                    summary: restul.length === 1 ? qe(restul[0].date) + iasOraTeo(restul[0]) : `p\xE2n\u0103 pe ${qe(restul[restul.length - 1].date)}`
-                }, o.default.createElement("div", { className: "space-y-1.5" }, restul.map(iasRand))) : null)
-        };
-        return [iasGrup("practic", "Examene practice"), iasGrup("teoretic", "Examene teoretice")]
-    })(), ne.map(z => o.default.createElement("button", {
+    })), ne.map(z => o.default.createElement("button", {
         key: z.reminder.id,
         onClick: () => i(z.student.id),
         className: "w-full flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left border",
@@ -7466,11 +7494,75 @@ function zk({
         }
     }, z.reminder.text || "Memento"), o.default.createElement("span", {
         className: "block text-xs text-slate-500 truncate"
-    }, z.student.name, " \xB7 \u0219edin\u021Ba ", z.reminder.atSession, " \xB7 ", qe(z.session.date))))))), o.default.createElement("div", {
-        className: "px-4 mt-5"
-    }, o.default.createElement("div", {
-        className: "text-xs font-medium text-slate-400 uppercase tracking-wide mb-2"
-    }, "Statistici"), o.default.createElement("button", {
+    }, z.student.name, " \xB7 \u0219edin\u021Ba ", z.reminder.atSession, " \xB7 ", qe(z.session.date)))))) : iasGol("Nimic de rezolvat. Totul e la zi."));
+        if (iasTab === "practic" || iasTab === "teoretic") {
+            /* Întâi cele la care trebuie să notezi rezultatul, apoi cele care
+               urmează, în ordinea zilelor. Fila e chiar lista — nu mai e nimic
+               de desfăcut. */
+            let fel = iasTab,
+                ale = fel === "practic" ? iasExPr : iasExTe,
+                deNotat = ale.filter(x => x.due),
+                restul = ale.filter(x => !x.due),
+                iasOraTeo = z => z.kind === "teoretic" && z.student.theoryExamOra != null && z.student.theoryExamOra !== "" ? `, ${Se(Number(z.student.theoryExamOra))}` : "",
+                iasRand = (z, q) => o.default.createElement("button", {
+                    key: `${z.student.id}_${z.kind}_${q}`,
+                    onClick: () => i(z.student.id),
+                    className: "w-full flex items-center gap-2.5 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 text-left",
+                    style: z.due ? { borderColor: "var(--violet)" } : void 0
+                }, o.default.createElement(ni, {
+                    size: 15, className: "shrink-0",
+                    style: { color: z.due ? "var(--violet)" : "var(--muted-2)" }
+                }), o.default.createElement("span", { className: "flex-1 min-w-0" },
+                    o.default.createElement("span", {
+                        className: "block text-sm text-slate-700 truncate"
+                    }, z.student.name, " \xB7 ", qe(z.date), iasOraTeo(z)),
+                    z.due && o.default.createElement("span", {
+                        className: "block text-xs", style: { color: "var(--violet)" }
+                    }, "noteaz\u0103 rezultatul \u2014 promovat sau respins")),
+                    z.due && o.default.createElement(un, {
+                        size: 15, className: "shrink-0", style: { color: "var(--violet)" }
+                    }));
+            return iasPanou(fel === "practic" ? "Examene practice" : "Examene teoretice", "urm\u0103toarele 14 zile",
+                ale.length ? o.default.createElement("div", { className: "space-y-1.5" }, deNotat.map(iasRand), restul.map(iasRand))
+                    : iasGol(fel === "practic" ? "Niciun examen practic \xEEn urm\u0103toarele 14 zile." : "Niciun examen teoretic \xEEn urm\u0103toarele 14 zile."))
+        }
+        if (iasTab === "sala") return iasPanou(iasGata.length > 1 ? `${iasGata.length} gata de teoretic` : "Gata de teoretic", null,
+            iasGata.length ? o.default.createElement("div", {
+                className: "rounded-2xl overflow-hidden",
+                "data-ias-acasa-sala": iasGata.length,
+                style: { border: "1px solid var(--accent-line)", background: "var(--accent-soft)" }
+            }, iasGata.map(z => o.default.createElement("button", {
+                    key: z.elev.id,
+                    /* Fișa se deschide după identificatorul elevului, nu după obiectul lui:
+                       aplicația ține minte cine e deschis printr-un id. */
+                    onClick: () => iasLaExamene && iasLaExamene(z.elev.id),
+                    className: "w-full flex items-center gap-2 px-3.5 py-2.5 text-left active:opacity-70"
+                },
+                    o.default.createElement("span", { className: "flex-1 min-w-0" },
+                        o.default.createElement("span", {
+                            className: "block text-sm font-medium truncate text-slate-900"
+                        }, z.elev.name),
+                        o.default.createElement("span", {
+                            className: "block text-xs", style: { color: "var(--accent-ink)" }
+                        }, iasCu(z.cate, "ședință efectuată", "ședințe efectuate"), " — așteaptă programare la sală")),
+                    o.default.createElement(un, { size: 15, className: "shrink-0", style: { color: "var(--accent)" } })))) : iasGol("Niciun elev gata de teoretic acum."));
+        if (iasTab === "scolarizare") return iasPanou(iasProv.length > 1 ? `${iasCu(iasProv.length, "școlarizare", "școlarizări")} de completat` : iasProv.length ? "Școlarizare de completat" : "Școlarizări de completat", null,
+            iasProv.length ? o.default.createElement("div", {
+                className: "rounded-2xl overflow-hidden",
+                "data-ias-acasa-provizorii": iasProv.length,
+                style: { border: "1px solid var(--line)", background: "var(--surface)" }
+            }, iasProv.map(z => o.default.createElement("button", {
+                    key: z.id,
+                    onClick: () => iasLaScolarizare && iasLaScolarizare(z.id),
+                    className: "w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left active:opacity-70"
+                },
+                    o.default.createElement("span", { className: "shrink-0" }, o.default.createElement(IasSemnProvizoriu, { size: 16 })),
+                    o.default.createElement("span", { className: "flex-1 min-w-0" },
+                        o.default.createElement("span", { className: "block text-sm font-medium truncate text-slate-900" }, z.name),
+                        o.default.createElement("span", { className: "block text-xs", style: { color: "var(--muted-2)" } },
+                            "Ce a pl\u0103tit la \u0219coal\u0103? P\u00E2n\u0103 afli: ", Number(z.scolarizare.ore) || 0, " incluse")),
+                    o.default.createElement(un, { size: 15, className: "shrink-0", style: { color: "var(--muted-2)" } })))) : iasGol("Toate \u0219colariz\u0103rile sunt completate."));
+        if (iasTab === "stat") return iasPanou("Statistici", null, o.default.createElement(o.default.Fragment, null, o.default.createElement("button", {
         /* Cardul se apasă: se desface lista celor promovați, iar de acolo
            deschizi fișa oricăruia. Până acum era doar un procent — vedeai cât,
            dar nu și cine. */
@@ -7488,7 +7580,7 @@ function zk({
         }
     })), o.default.createElement("div", {
         className: "text-xs text-slate-400 mt-0.5"
-    }, B, " din ", E, " elevi")), o.default.createElement("div", {
+    }, B, " din ", iasCu(E, "elev", "elevi"))), o.default.createElement("div", {
         className: "font-mono-time text-2xl font-semibold text-emerald-600"
     }, $, "%")), o.default.createElement(Cf, {
         value: $,
@@ -7563,7 +7655,51 @@ function zk({
         size: 12,
                 sesiuni: n.sessions,
                 setari: n.settings
-            })))))), o.default.createElement(IasElevii, {
+            })))))));
+        return iasPanou("Astăzi", d.length ? (d.length === 1 ? "o ședință" : `${d.length} ${iasDe(d.length)}ședințe`) : null,
+            d.length === 0 ? iasGol("Nicio \u0219edin\u021B\u0103 programat\u0103 ast\u0103zi.") : o.default.createElement("div", {
+        className: "space-y-1.5"
+    }, d.map(z => o.default.createElement("button", {
+        key: z.id,
+        onClick: () => e("edit", z),
+        className: "w-full flex items-center justify-between bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 text-left active:bg-slate-50"
+    }, o.default.createElement("div", {
+        className: "flex items-center gap-3 min-w-0"
+    }, o.default.createElement("span", {
+        className: "font-mono-time text-xs text-slate-400 shrink-0"
+    }, Se(z.startMin)), o.default.createElement("span", {
+        className: "min-w-0"
+    }, o.default.createElement("span", {
+        className: "block text-sm font-medium text-slate-900 truncate"
+    }, X(z.studentId), o.default.createElement(Lf, {
+        student: n.students.find(iasE => iasE.id === z.studentId),
+        size: 13,
+                sesiuni: n.sessions,
+                setari: n.settings
+            }), z.otherInstructor && o.default.createElement("span", {
+        className: "ml-1.5 text-xs font-normal text-violet-600"
+    }, "\xB7 ", z.instructorName || "alt instr.")), z.location && o.default.createElement("span", {
+        className: "block text-xs text-slate-400 truncate"
+    }, z.location))),
+    /* Notița, și pe cardurile de pe Acasă: aici te uiți dimineața, înainte să
+       pleci, deci tot ce ai scris despre ședință trebuie să fie la vedere. */
+    (() => {
+        let iasN = iasNotitaDeCard(z, n.students.find(iasE => iasE.id === z.studentId));
+        return iasN ? o.default.createElement("div", {
+            className: "flex-1 min-w-0 px-2.5 self-center",
+            style: { maxWidth: 240, minWidth: 36 }
+        }, o.default.createElement("span", {
+            className: "block text-xs truncate",
+            style: {
+                color: "var(--muted-2)", fontStyle: "italic",
+                opacity: iasN.aElevului ? .8 : 1
+            }
+        }, iasN.text)) : null
+    })(),
+    o.default.createElement(I0, {
+        status: z.status
+    })))))
+    })()), o.default.createElement(IasElevii, {
         open: iasStat,
         data: n,
         onClose: () => iasCereStat(!1),
@@ -7643,7 +7779,7 @@ function Ok({
         className: "font-semibold text-slate-900 mb-0.5"
     }, "Ora ", Se(e)), o.default.createElement("p", {
         className: "text-xs text-slate-400 mb-3"
-    }, "Alege minutul de \xEEnceput. \u0218edin\u021Ba \u021Bine ", a, " de minute."), o.default.createElement("div", {
+    }, "Alege minutul de început. Ședința ține ", iasCu(a, "minut", "minute"), "."), o.default.createElement("div", {
         className: "grid grid-cols-4 gap-1.5 max-h-64 overflow-y-auto"
     }, u.map(d => {
         let f = r(d);
@@ -7931,7 +8067,7 @@ function Hk({
             o.default.createElement("div", {
                 className: "text-xs font-semibold uppercase tracking-wide mb-1.5",
                 style: { color: "var(--violet)" }
-            }, iasDate.length === 1 ? "Examen dat \xEEn ziua asta" : `${iasDate.length} examene date \xEEn ziua asta`),
+            }, iasDate.length === 1 ? "Examen dat în ziua asta" : `${iasCu(iasDate.length, "examen dat", "examene date")} în ziua asta`),
             iasDate.map(x => o.default.createElement("div", {
                 key: x.id,
                 className: "flex items-center gap-2 py-1"
@@ -7972,7 +8108,7 @@ function Hk({
                 o.default.createElement("div", {
                     className: "text-xs font-semibold uppercase tracking-wide mb-1.5",
                     style: { color: "var(--violet)" }
-                }, iasT.length === 1 ? "Examen teoretic azi" : `${iasT.length} examene teoretice azi`),
+                }, iasT.length === 1 ? "Examen teoretic azi" : `${iasCu(iasT.length, "examen teoretic", "examene teoretice")} azi`),
                 iasT.map(x => o.default.createElement("div", {
                     key: x.id, className: "mb-2 last:mb-0"
                 },
@@ -8091,7 +8227,7 @@ function Hk({
         }), o.default.createElement("span", { className: "flex-1 min-w-0" },
             o.default.createElement("span", {
                 className: "block text-sm truncate", style: { color: "var(--sky)" }
-            }, (r === Be() ? "M\xE2ine" : "A doua zi") + (iasCine.length === 1 ? ` e examenul lui ${iasCine[0].name}` : ` sunt ${iasCine.length} elevi la examen`)),
+            }, (r === Be() ? "Mâine" : "A doua zi") + (iasCine.length === 1 ? ` e examenul lui ${iasCine[0].name}` : ` sunt ${iasCu(iasCine.length, "elev", "elevi")} la examen`)),
             o.default.createElement("span", {
                 className: "block text-xs", style: { color: "var(--muted)" }
             }, "Pune o or\u0103 liber\u0103, s\u0103 speli ma\u0219ina")),
@@ -8773,7 +8909,7 @@ function Uk({
         className: "text-xs text-slate-400 mt-1.5"
     }, iasAscunsi === 1
         ? "Un elev nu apare \xEEn list\u0103: are deja o \u0219edin\u021B\u0103 \xEEn ziua asta."
-        : `${iasAscunsi} elevi nu apar \xEEn list\u0103: au deja o \u0219edin\u021B\u0103 \xEEn ziua asta.`) : null) : o.default.createElement("div", {
+        : `${iasCu(iasAscunsi, "elev", "elevi")} nu apar în listă: au deja o ședință în ziua asta.`) : null) : o.default.createElement("div", {
         className: "flex items-center gap-2 mb-3.5"
     }, o.default.createElement("button", {
         type: "button",
@@ -9190,7 +9326,7 @@ function Rk({
     o.default.createElement(Ri, {
         open: !!R,
         title: "Dep\u0103\u0219e\u0219te limita s\u0103pt\u0103m\xE2nal\u0103",
-        message: ge ? `${ge.name} ar avea mai mult de ${R?.limit} \u0219edin\u021Be \xEEn aceast\u0103 s\u0103pt\u0103m\xE2n\u0103. Continui oricum?` : "",
+        message: ge ? `${ge.name} ar avea mai mult de ${iasCu(R?.limit, "ședință", "ședințe")} în această săptămână. Continui oricum?` : "",
         confirmLabel: "Programeaz\u0103 oricum",
         onConfirm: () => {
             K(null), H()
@@ -9332,7 +9468,7 @@ function Gk({
         className: "w-full py-2.5 mb-3 rounded-xl border border-slate-200 text-slate-700 text-sm font-medium flex items-center justify-center gap-1.5 fara-print"
     }, o.default.createElement(rr, {
         size: 15
-    }), i ? "Ascunde lista" : `Alege elevii \xB7 ${a.size} ${a.size===1?"ales":"ale\u0219i"}`), i && o.default.createElement("div", {
+    }), i ? "Ascunde lista" : `Alege elevii · ${iasCu(a.size, "ales", "aleși")}`), i && o.default.createElement("div", {
         className: "mb-4 fara-print"
     }, o.default.createElement("div", {
         className: "flex gap-2 mb-2.5"
@@ -9552,7 +9688,7 @@ function Vk({
                     color: "var(--accent-ink)",
                     border: "1px solid var(--accent-line)"
                 }
-            }, N.ramase === 0 ? "gata de adeverin\u021B\u0103" : `a\u0219teptare \xB7 ${N.ramase} zile`)
+            }, N.ramase === 0 ? "gata de adeverință" : `așteptare · ${iasCu(N.ramase, "zi", "zile")}`)
         })()), o.default.createElement("div", {
             className: "mt-1"
         }, E.phone ? o.default.createElement(tS, {
@@ -9761,7 +9897,7 @@ function IasDiferenteProgram({ vechi: iasV, nou: iasN }) {
         style: { background: "var(--surface-2)", border: "1px solid var(--line)" }
     },
         E("div", { className: "text-xs font-medium mb-1", style: { color: "var(--muted)" } },
-            iasCate ? (iasCate === 1 ? "Se schimb\u0103 un r\xE2nd" : `Se schimb\u0103 ${iasCate} r\xE2nduri`) : "Nimic nou fa\u021B\u0103 de fi\u0219\u0103"),
+            iasCate ? (iasCate === 1 ? "Se schimbă un rând" : `Se schimbă ${iasCu(iasCate, "rând", "rânduri")}`) : "Nimic nou față de fișă"),
         iasRanduri.map(r => E("div", {
             key: r.cheie,
             className: "flex gap-2 py-1.5 text-xs",
@@ -10568,7 +10704,7 @@ function IasScolarizareAlege({ sc, setari: iasS, onSchimba: iasF, onAdaugaTaxa: 
         alegePlan = () => o.default.createElement("div", { className: "space-y-1.5", "data-ias-planuri": "" },
             planuri.map(t => o.default.createElement(IasCardAles, {
                 key: t.id, ales: sc.plan === t.id, titlu: t.name, dreapta: bani(t.price),
-                sub: `${Number(t.hours) || 0} ședințe incluse${t.laScoala ? " \xB7 achitat la școală" : ""}`,
+                sub: `${iasCu(Number(t.hours) || 0, "ședință inclusă", "ședințe incluse")}${t.laScoala ? " · achitat la școală" : ""}`,
                 date: { "data-ias-plan": t.id },
                 onClick: () => b("plan", t.id)
             })),
@@ -10582,7 +10718,7 @@ function IasScolarizareAlege({ sc, setari: iasS, onSchimba: iasF, onAdaugaTaxa: 
         eticheta = t => o.default.createElement("span", { className: "block text-xs font-medium mb-1.5", style: { color: "var(--muted)", marginTop: 14 } }, t),
         detalii = null;
     if (sc.fel === "integral") detalii = o.default.createElement(o.default.Fragment, null, eticheta("Planul"), alegePlan(),
-        plan ? nota(`Primește ${Number(plan.hours) || 0} ședințe incluse. Cei ${bani(plan.price)} se trec ca plată făcută la școală — nu răm\xE2ne datorie.`) : null);
+        plan ? nota(`Primește ${iasCu(Number(plan.hours) || 0, "ședință inclusă", "ședințe incluse")}. Cei ${bani(plan.price)} se trec ca plată făcută la școală — nu rămâne datorie.`) : null);
     else if (sc.fel === "partial") {
         let rest = plan ? (Number(plan.price) || 0) - (Number(sc.platit) || 0) : 0;
         detalii = o.default.createElement(o.default.Fragment, null, eticheta("Planul (suma \xEEntreagă)"), alegePlan(),
@@ -10620,7 +10756,7 @@ function IasScolarizareAlege({ sc, setari: iasS, onSchimba: iasF, onAdaugaTaxa: 
                 o.default.createElement("div", { className: "space-y-1.5" },
                     taxe.map(t => o.default.createElement(IasCardAles, {
                         key: t.id, ales: sc.taxa === t.id, titlu: t.name, dreapta: bani(t.price),
-                        sub: Number(t.hours) > 0 ? `${Number(t.hours)} ${ur(t) === "included" ? "ședințe incluse" : "ședințe suplimentare"}` : "fără ședințe",
+                        sub: Number(t.hours) > 0 ? (ur(t) === "included" ? iasCu(Number(t.hours), "ședință inclusă", "ședințe incluse") : iasCu(Number(t.hours), "ședință suplimentară", "ședințe suplimentare")) : "fără ședințe",
                         date: { "data-ias-taxa": t.id },
                         onClick: () => b("taxa", t.id)
                     })),
@@ -10666,7 +10802,7 @@ function IasScolarizareDialog({ elev: iasE, setari: iasS, onClose: iasInchide, o
                     className: "flex-1 py-3 rounded-xl bg-slate-900 text-white font-medium text-sm"
                 }, "Salvează")))
     }, o.default.createElement("p", { className: "text-sm mb-3.5", style: { color: "var(--muted)" } },
-        prov ? `Ce a plătit ${Ff(iasE)} la școală? Ce alegi aici ia locul celor ${Number(veche.ore) || 0} ședințe socotite p\xE2nă acum.`
+        prov ? `Ce a plătit ${Ff(iasE)} la școală? Ce alegi aici ia locul ${(Number(veche.ore) || 0) === 1 ? "singurei ședințe socotite" : `celor ${Number(veche.ore) || 0} ${iasDe(Number(veche.ore) || 0)}ședințe socotite`} până acum.`
             : veche ? `Acum: ${iasDescriereScolarizare(veche, iasS)}. Ce alegi aici ia locul ei — taxele, orele și plățile puse atunci se retrag.`
                 : "Alege cum și-a plătit școlarizarea. Se adaugă peste ce are deja pe fișă."),
         faraUrma ? o.default.createElement("p", { className: "text-xs mb-3", style: { color: "var(--bad)" } }, "Pachetul a fost schimbat din formular, așa că ce s-a pus atunci nu se mai retrage singur. Verifică după aceea orele și plățile.") : null,
@@ -10772,7 +10908,7 @@ function IasVrajitor({
         id: "nastere", grup: "Persoana", titlu: "C\xE2nd s-a născut?", optional: !0,
         sub: "Scrie CNP-ul și scot eu data — sau alege data direct.",
         lipsa: () => felNastere === "cnp" && cnp && !citit.ok ? "CNP-ul nu e bun: " + (citit.motiv || "verifică cifrele") + "." : "",
-        rezumat: () => d.birthDate ? `${iasDataLunga(d.birthDate)}${varsta != null ? ` \xB7 ${varsta} ani` : ""}` : "",
+        rezumat: () => d.birthDate ? `${iasDataLunga(d.birthDate)}${varsta != null ? ` · ${iasCu(varsta, "an", "ani")}` : ""}` : "",
         arata: () => o.default.createElement(o.default.Fragment, null,
             o.default.createElement(IasPastile, { optiuni: [["cnp", "Din CNP"], ["data", "Data nașterii"]], valoare: felNastere, onAlege: v => { puneFelNastere(v), puneErr("") }, numeDate: "nastere" }),
             o.default.createElement("div", { style: { marginTop: 14 } }, felNastere === "cnp" ? o.default.createElement(o.default.Fragment, null,
@@ -10790,11 +10926,11 @@ function IasVrajitor({
                 citit.ok ? o.default.createElement("div", { className: "rounded-xl px-3.5 py-3 flex items-center gap-2.5", "data-ias-cnp-ok": citit.data, style: { background: "var(--ok-soft)", border: "1px solid var(--ok-line)" } },
                     o.default.createElement("span", { className: "text-lg", style: { color: "var(--ok)" } }, "✓"),
                     o.default.createElement("span", { className: "text-sm", style: { color: "var(--text)" } }, `Născut${citit.sex === "f" ? "ă" : citit.sex === "m" ? "" : "(ă)"} pe ${iasDataLunga(citit.data)}`,
-                        vu(citit.data) != null ? ` \xB7 ${vu(citit.data)} ani` : "", citit.sex ? ` \xB7 ${citit.sex === "f" ? "feminin" : "masculin"}` : ""))
+                        vu(citit.data) != null ? ` · ${iasCu(vu(citit.data), "an", "ani")}` : "", citit.sex ? ` · ${citit.sex === "f" ? "feminin" : "masculin"}` : ""))
                     : cnp && !citit.gol ? o.default.createElement("p", { className: "text-xs", "data-ias-cnp-gresit": "", style: { color: citit.motiv && /mai sunt/.test(citit.motiv) ? "var(--muted-2)" : "var(--bad)" } }, "CNP: ", citit.motiv) : null,
                 nota("CNP-ul nu se păstrează \xEEn aplicație: din el răm\xE2n doar data nașterii și adresarea."))
                 : camp("Data nașterii", o.default.createElement("input", { type: "date", className: ie, style: mare, "data-ias-v": "birthDate", value: d.birthDate, max: Be(), onChange: q => b("birthDate", q.target.value) }))),
-            varsta != null && varsta < 16 ? atentie(`Are ${varsta} ani — verifică data.`) : null)
+            varsta != null && varsta < 16 ? atentie(`Are ${iasCu(varsta, "an", "ani")} — verifică data.`) : null)
     }, {
         id: "domiciliu", grup: "Persoana", titlu: "Unde locuiește?", optional: !0,
         sub: "Opțional. Zona \xEEl ajută pe plan să pună unul după altul elevii care stau aproape.",
@@ -10877,7 +11013,7 @@ function IasVrajitor({
             let n = Number(d.weeklyLimit) || 1, sapt = incluseEstimat ? Math.ceil(incluseEstimat / n) : 0;
             return o.default.createElement(o.default.Fragment, null,
                 o.default.createElement(IasPasNumar, { valoare: n, min: 1, max: 7, mare: !0, onSchimba: v => b("weeklyLimit", v), eticheta: n === 1 ? "ședință pe săptăm\xE2nă" : "ședințe pe săptăm\xE2nă" }),
-                sapt ? o.default.createElement("p", { className: "text-sm text-center mt-4", "data-ias-estimare": sapt, style: { color: "var(--muted)" } }, `Cu ${n} pe săptăm\xE2nă, cele ${incluseEstimat} ședințe ies \xEEn cam `, o.default.createElement("b", { style: { color: "var(--text)" } }, sapt === 1 ? "o săptăm\xE2nă" : `${sapt} săptăm\xE2ni`), ".") : null)
+                sapt ? o.default.createElement("p", { className: "text-sm text-center mt-4", "data-ias-estimare": sapt, style: { color: "var(--muted)" } }, `Cu ${n} pe săptămână, ${incluseEstimat === 1 ? "singura ședință iese" : `cele ${incluseEstimat} ${iasDe(incluseEstimat)}ședințe ies`} în cam `, o.default.createElement("b", { style: { color: "var(--text)" } }, sapt === 1 ? "o săptămână" : `${sapt} ${iasDe(sapt)}săptămâni`), ".") : null)
         }
     }, {
         id: "gata", grup: "Gata", titlu: "Totul e bine?",
@@ -11480,7 +11616,7 @@ function Wk({
     })),
     o.default.createElement(Jn, {
         title: "\u0218colarizare",
-        summary: `${(Number(c.includedHours) || 0) + (Number(c.extraHours) || 0)} \u0219edin\u021Be`
+        summary: `${iasCu((Number(c.includedHours) || 0) + (Number(c.extraHours) || 0), "ședință", "ședințe")}`
     }, c.scolarizare && c.scolarizare.fel ? o.default.createElement("div", {
         className: "flex items-start gap-2 rounded-xl px-3.5 py-2.5 mb-3.5", "data-ias-form-scolarizare": c.scolarizare.fel,
         style: { background: "var(--surface-2)", border: "1px solid var(--line)" }
@@ -11645,8 +11781,8 @@ function Wk({
             let iasN = Object.keys(c.dispZile || {}).filter(z => { let r = iasZiuaLui(c, Number(z)); return r && r.fel !== "ca" }).length,
                 iasD = Object.keys(c.dispDate || {}).filter(k => k >= Be()).length,
                 iasP = [];
-            iasN && iasP.push(`${iasN} ${iasN === 1 ? "zi din s\u0103pt\u0103m\xE2n\u0103" : "zile din s\u0103pt\u0103m\xE2n\u0103"}`);
-            iasD && iasP.push(`${iasD} ${iasD === 1 ? "dat\u0103 anume" : "date anume"}`);
+            iasN && iasP.push(`${iasCu(iasN, "zi din săptămână", "zile din săptămână")}`);
+            iasD && iasP.push(`${iasCu(iasD, "dată anume", "date anume")}`);
             if (iasP.length) return iasP.join(" \xB7 ");
             if (c.availFrom || c.availTo) return `${c.availFrom ? Se(Number(c.availFrom)) : "oric\xE2nd"}\u2013${c.availTo ? Se(Number(c.availTo)) : "oric\xE2nd"}`;
             return "oric\xE2nd"
@@ -11858,7 +11994,7 @@ function Wk({
     c.perfectionare ? null : o.default.createElement(IasPastrareFisa, { elev: c, setari: s, onSchimba: b })),
     o.default.createElement(Jn, {
         title: "Agend\u0103",
-        summary: `${(c.reminders || []).length} memento \xB7 ${iasNotite(c).length} noti\u021Be`
+        summary: `${iasCu((c.reminders || []).length, "memento", "mementouri")} · ${iasCu(iasNotite(c).length, "notiță", "notițe")}`
     }, o.default.createElement("span", {
         className: "block text-xs font-medium text-slate-500 mb-1.5"
     }, "Mementouri"), o.default.createElement("div", {
@@ -11968,7 +12104,7 @@ function Wk({
             iasDin ? iasRand("Din pachet", "+" + iasDin) : null,
             o.default.createElement("div", {
                 style: { borderTop: "1px solid var(--accent-line)", marginTop: 6, paddingTop: 4 }
-            }, iasRand("Total", iasTotal + " \u0219edin\u021Be", !0)),
+            }, iasRand("Total", iasCu(iasTotal, "ședință", "ședințe"), !0)),
             c.enrollDate ? o.default.createElement("div", {
                 className: "text-xs mt-1.5", style: { color: "var(--muted-2)" }
             }, "\xCEnscris pe ", qe(c.enrollDate)) : null)
@@ -12181,7 +12317,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
         }
     }, "Permis luat!"), o.default.createElement("div", {
         className: "text-xs text-slate-500 mt-0.5"
-    }, "Examen practic promovat", e.examDate ? ` \xB7 ${qe(e.examDate)}` : "", Number(e.examAttempts) > 0 ? ` \xB7 din ${Number(e.examAttempts)} ${Number(e.examAttempts)===1?"sus\u021Binere":"sus\u021Bineri"}` : ""))),
+    }, "Examen practic promovat", e.examDate ? ` · ${qe(e.examDate)}` : "", Number(e.examAttempts) > 0 ? ` · din ${iasCu(Number(e.examAttempts), "susținere", "susțineri")}` : ""))),
     ho(e) && (() => {
         let R = Dw(e),
             K = R.ramase === 0;
@@ -12201,7 +12337,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
             }
         }, K ? "Poate primi adeverin\u021Ba" : "\xCEn a\u0219teptare dup\u0103 examen"), o.default.createElement("div", {
             className: "text-xs text-slate-500 mt-0.5 mb-2.5"
-        }, e.asteptareDin ? `Examen picat pe ${qe(e.asteptareDin)}. ` : "", K ? `Au trecut ${R.trecute} zile. Elibereaz\u0103 adeverin\u021Ba ca s\u0103-l po\u021Bi programa din nou.` : `Au trecut ${R.trecute} din ${wf} zile \u2014 mai sunt ${R.ramase}. P\xE2n\u0103 atunci nu apare \xEEn plan \u0219i nici la programare.`), o.default.createElement("button", {
+        }, e.asteptareDin ? `Examen picat pe ${qe(e.asteptareDin)}. ` : "", K ? `Au trecut ${iasCu(R.trecute, "zi", "zile")}. Eliberează adeverința ca să-l poți programa din nou.` : `Au trecut ${R.trecute} din ${iasCu(wf, "zi", "zile")} — mai sunt ${R.ramase}. Până atunci nu apare în plan și nici la programare.`), o.default.createElement("button", {
             onClick: () => v(e.id),
             className: "w-full py-2.5 rounded-xl text-white text-sm font-medium",
             style: {
@@ -12224,7 +12360,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
         }, "Așteaptă adeverința"), o.default.createElement("div", {
             className: "text-xs text-slate-500 mt-0.5 mb-2.5"
         }, iasH.ramase > 0
-            ? `${iasH.ramase === 1 ? "Ultima ședință e păstrată" : `Ultimele ${iasH.ramase} ședințe sunt păstrate`} până la adeverință. Nu intră în plan până nu i-o eliberezi.`
+            ? `${iasH.ramase === 1 ? "Ultima ședință e păstrată" : `Ultimele ${iasH.ramase} ${iasDe(iasH.ramase)}ședințe sunt păstrate`} până la adeverință. Nu intră în plan până nu i-o eliberezi.`
             : iasFacut ? "Și-a făcut toate ședințele. Ca să-l programezi din nou, îi trebuie adeverința."
             : "Are toate ședințele programate. După ele, ca să-l programezi din nou, îi trebuie adeverința."),
             o.default.createElement("button", {
@@ -12325,7 +12461,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
         o.default.createElement("span", { className: "shrink-0 mt-0.5" }, o.default.createElement(IasSemnProvizoriu, { size: 22 })),
         o.default.createElement("div", { className: "flex-1 min-w-0" },
             o.default.createElement("div", { className: "text-sm font-medium", style: { color: "var(--text)" } }, "\u0218colarizare provizorie"),
-            o.default.createElement("div", { className: "text-xs mt-0.5", style: { color: "var(--muted)" } }, "\xCEnc\u0103 nu \u0219tii ce a pl\u0103tit la \u0219coal\u0103. P\xE2n\u0103 atunci socotesc ", Number(e.scolarizare.ore) || 0, " \u0219edin\u021Be incluse."))),
+            o.default.createElement("div", { className: "text-xs mt-0.5", style: { color: "var(--muted)" } }, "Încă nu știi ce a plătit la școală. Până atunci socotesc ", iasCu(Number(e.scolarizare.ore) || 0, "ședință inclusă", "ședințe incluse"), "."))),
         iasCompleteaza ? o.default.createElement("button", {
             type: "button", "data-ias-completeaza": "",
             onClick: () => iasCompleteaza(e.id),
@@ -12410,7 +12546,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
         result: e.theoryExamResult
     }), o.default.createElement("span", {
         className: "text-xs text-slate-400"
-    }, Number(e.theoryExamAttempts) || 0, " sus\u021Bineri"))), o.default.createElement("div", null, o.default.createElement("div", {
+    }, iasCu(Number(e.theoryExamAttempts) || 0, "susținere", "susțineri")))), o.default.createElement("div", null, o.default.createElement("div", {
         className: "text-xs text-slate-400 mb-0.5"
     }, "Examen practic"), o.default.createElement("div", {
         className: "text-slate-800"
@@ -12425,7 +12561,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
         result: e.examResult
     }), o.default.createElement("span", {
         className: "text-xs text-slate-400"
-    }, Number(e.examAttempts) || 0, " sus\u021Bineri"))), o.default.createElement("div", null, o.default.createElement("div", {
+    }, iasCu(Number(e.examAttempts) || 0, "susținere", "susțineri")))), o.default.createElement("div", null, o.default.createElement("div", {
         className: "text-xs text-slate-400 mb-0.5"
     }, "Na\u0219tere"), o.default.createElement("div", {
         className: "text-slate-800"
@@ -12434,7 +12570,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
         style: {
             color: xf(e.birthDate) ? "var(--accent-ink)" : "var(--muted-2)"
         }
-    }, vu(e.birthDate), " ani", xf(e.birthDate) ? ` \xB7 18 pe ${qe(xf(e.birthDate))}` : "")), o.default.createElement("div", null, o.default.createElement("div", {
+    }, iasCu(vu(e.birthDate), "an", "ani"), xf(e.birthDate) ? ` · 18 pe ${qe(xf(e.birthDate))}` : "")), o.default.createElement("div", null, o.default.createElement("div", {
         className: "text-xs text-slate-400 mb-0.5"
     }, "\xCEnscriere"), o.default.createElement("div", {
         className: "text-slate-800"
@@ -12515,7 +12651,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
             K = Math.max(0, (Number(e.extraHours) || 0) - R);
         return K > 0 ? o.default.createElement("div", {
             className: "text-xs text-slate-400 mt-0.5"
-        }, "din care ", K, " ore suplimentare \xEEnc\u0103 neprogramate") : null
+        }, "din care ", iasCu(K, "oră suplimentară încă neprogramată", "ore suplimentare încă neprogramate")) : null
     })()), o.default.createElement("div", {
         className: "flex items-center gap-2 shrink-0"
     }, G > 0 && o.default.createElement("span", {
@@ -12553,7 +12689,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
         className: "text-slate-300"
     })))), A.length > 3 && o.default.createElement("div", {
         className: "text-xs text-slate-400"
-    }, "+ \xEEnc\u0103 ", A.length - 3, " pl\u0103\u021Bi \xB7 toate \xEEn Finan\u021Be, pe luni"))),
+    }, "+ încă ", iasCu(A.length - 3, "plată", "plăți"), " · toate în Finanțe, pe luni"))),
     (() => {
         /* Notițele și mementourile, pe cardul elevului. Una singură se citește
            pe loc; mai multe se strâng într-o listă, ca să nu umple cardul. */
@@ -12776,7 +12912,7 @@ function $k({
         style: {
             color: "rgba(255,255,255,.85)"
         }
-    }, r.lunaSedinte, " din ", r.total, " \u0219edin\u021Be \xB7 ", r.lunaZile, " ", r.lunaZile === 1 ? "zi" : "zile")), o.default.createElement("div", {
+    }, r.lunaSedinte, " din ", iasCu(r.total, "ședință", "ședințe"), " · ", iasCu(r.lunaZile, "zi", "zile"))), o.default.createElement("div", {
         className: "text-[11px] mt-2 pt-2",
         style: {
             color: "rgba(255,255,255,.35)",
@@ -12800,7 +12936,7 @@ function $k({
         }
     }, i(r.money)), o.default.createElement("div", {
         className: "text-xs mt-1 text-slate-500"
-    }, a.currency, " \xB7 ", r.total, " \u0219edin\u021Be, la tarifele din Finan\u021Be"), r.total > 0 && !r.totIncape && o.default.createElement("div", {
+    }, a.currency, " · ", iasCu(r.total, "ședință", "ședințe"), ", la tarifele din Finanțe"), r.total > 0 && !r.totIncape && o.default.createElement("div", {
         className: "text-xs mt-2 pt-2 text-slate-500",
         style: {
             borderTop: "1px solid var(--ok-line)"
@@ -13142,13 +13278,13 @@ function jk({
         value: "masina"
     }, "Dup\u0103 ma\u0219ina fiec\u0103rui elev"))), o.default.createElement("p", {
         className: "text-xs text-slate-400 -mt-2 mb-3.5"
-    }, w === "fara" ? "Planul merge strict pe examene, disponibilitate \u0219i ore r\u0103mase." : w === "masina" ? `Pune consecutiv elevii care \xEEnva\u021B\u0103 pe aceea\u0219i ma\u0219in\u0103, ca s\u0103 n-o schimbi \xEEntre \u0219edin\u021Be. Are ma\u0219ina scris\u0103 ${i.filter(N => N.masina).length} din ${i.length} elevi; ceilal\u021Bi se a\u0219az\u0103 normal.` : w === "zona" ? "Pune consecutiv elevii cu aceea\u0219i zon\u0103 scris\u0103 \u2014 trebuie scris\u0103 la fel la am\xE2ndoi." : `Pune consecutiv elevii care stau la mai pu\u021Bin de ${Yw} km unul de altul. Are punct de domiciliu ${i.filter(N=>Fn(N)).length} din ${i.length} elevi; ceilal\u021Bi se a\u0219az\u0103 normal.`)), o.default.createElement("button", {
+    }, w === "fara" ? "Planul merge strict pe examene, disponibilitate și ore rămase." : w === "masina" ? `Pune consecutiv elevii care învață pe aceeași mașină, ca să n-o schimbi între ședințe. Are mașina scrisă ${i.filter(N => N.masina).length} din ${iasCu(i.length, "elev", "elevi")}; ceilalți se așază normal.` : w === "zona" ? "Pune consecutiv elevii cu aceeași zonă scrisă — trebuie scrisă la fel la amândoi." : `Pune consecutiv elevii care stau la mai puțin de ${Yw} km unul de altul. Are punct de domiciliu ${i.filter(N=>Fn(N)).length} din ${iasCu(i.length, "elev", "elevi")}; ceilalți se așază normal.`)), o.default.createElement("button", {
         onClick: $,
         disabled: s.size === 0,
         className: "w-full py-3 rounded-xl bg-amber-500 text-white font-medium text-sm flex items-center justify-center gap-2 disabled:opacity-40"
     }, o.default.createElement(Pa, {
         size: 16
-    }), " Genereaz\u0103 plan (", s.size, " elevi)")), o.default.createElement($k, {
+    }), " Generează plan (", iasCu(s.size, "elev", "elevi"), ")")), o.default.createElement($k, {
         students: i.filter(N => s.has(N.id)),
         allStudents: n.students,
         sessions: n.sessions,
@@ -13166,13 +13302,13 @@ function jk({
             }
         }, o.default.createElement(pa, {
             size: 15
-        }), "\u0218terge ", N.length, " propuneri neconfirmate"), o.default.createElement("p", {
+        }), "Șterge ", iasCu(N.length, "propunere neconfirmată", "propuneri neconfirmate")), o.default.createElement("p", {
             className: "text-xs text-slate-400 mt-1.5 text-center"
         }, '\u0218edin\u021Bele puse de planificator pe care elevii nu le-au confirmat \xEEnc\u0103. Cele trecute pe \u201EProgramat\u0103" r\u0103m\xE2n.'))
     })(), o.default.createElement(Ri, {
         open: h,
         title: "\u0218tergi propunerile neconfirmate?",
-        message: `Se \u0219terg ${n.sessions.filter(N=>N.auto&&N.status==="pending"&&N.date>=Be()).length} \u0219edin\u021Be propuse de planificator care \xEEnc\u0103 a\u0219teapt\u0103 confirmare. Cele pe care le-ai trecut pe \u201EProgramat\u0103" r\u0103m\xE2n neatinse.`,
+        message: `${(iasK => iasK === 1 ? "Se șterge 1 ședință propusă" : `Se șterg ${iasK} ${iasDe(iasK)}ședințe propuse`)(n.sessions.filter(N=>N.auto&&N.status==="pending"&&N.date>=Be()).length)} de planificator care încă așteaptă confirmare. Cele pe care le-ai trecut pe „Programată" rămân neatinse.`,
         confirmLabel: "\u0218terge",
         danger: !0,
         onConfirm: () => {
@@ -13193,7 +13329,7 @@ function jk({
         className: "font-display text-sm font-semibold text-slate-900 uppercase tracking-wide"
     }, "Plan propus"), o.default.createElement("span", {
         className: "text-xs text-slate-400"
-    }, f.proposals.length, " \u0219edin\u021Be \xB7 ", f.horizonWeeks, " s\u0103pt.")), f.unfinished.length > 0 && o.default.createElement("div", {
+    }, iasCu(f.proposals.length, "ședință", "ședințe"), " · ", f.horizonWeeks, " săpt.")), f.unfinished.length > 0 && o.default.createElement("div", {
         className: "mb-3 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-700 flex gap-2"
     }, o.default.createElement(Xn, {
         size: 14,
@@ -13532,7 +13668,7 @@ function Yk({
             id: "salariu",
             nume: "Detalii salariu",
             Icon: co,
-            rezumat: `${_.totalSessions} \u0219edin\u021Be \xB7 prag ${_.threshold}`
+            rezumat: `${iasCu(_.totalSessions, "ședință", "ședințe")} · prag ${_.threshold}`
         }, {
             id: "taxe",
             nume: "Taxe",
@@ -13755,7 +13891,7 @@ function Yk({
             className: "text-xs text-slate-400"
         }, "nu intr\u0103 la salariu"))), o.default.createElement("div", {
             className: "text-xs text-slate-400 mb-3 px-1"
-        }, "Prag: ", _.threshold, " \u0219edin\u021Be (", _.workingDays, " zile lucr\u0103toare \xD7 ", _.hoursPerDay, " ore \xF7 ", _.hoursPerSession, " ore/\u0219edin\u021B\u0103)"), o.default.createElement("div", {
+        }, "Prag: ", iasCu(_.threshold, "ședință", "ședințe"), " (", iasCu(_.workingDays, "zi lucrătoare", "zile lucrătoare"), " × ", iasCu(_.hoursPerDay, "oră", "ore"), " ÷ ", _.hoursPerSession, " ore/ședință)"), o.default.createElement("div", {
             className: "flex items-center gap-3 bg-white rounded-xl border border-slate-200 px-3.5 py-2.5 mb-3"
         }, o.default.createElement("div", {
             className: "flex-1"
@@ -15228,7 +15364,7 @@ function e3({
     }, he()), o.default.createElement(Ri, {
         open: !!A,
         title: "Adaugi elevul primit?",
-        message: A ? `${(A.student||{}).name||"Elev"} \xB7 ${(A.sessions||[]).length} \u0219edin\u021Be. Se adaug\u0103 la eviden\u021Ba ta, f\u0103r\u0103 s\u0103 \u0219tearg\u0103 nimic. \u0218edin\u021Bele care cad peste ale altor elevi vor fi marcate ca suprapuse.` : "",
+        message: A ? `${(A.student||{}).name||"Elev"} · ${iasCu((A.sessions||[]).length, "ședință", "ședințe")}. Se adaugă la evidența ta, fără să șteargă nimic. Ședințele care cad peste ale altor elevi vor fi marcate ca suprapuse.` : "",
         confirmLabel: "Adaug\u0103",
         onConfirm: () => {
             i(A), O(null), C(!1), X(""), Y(null)
@@ -15247,7 +15383,7 @@ function e3({
     }), o.default.createElement(Ri, {
         open: !!$,
         title: "Impor\u021Bi backup-ul?",
-        message: $ ? `Datele curente vor fi \xEEnlocuite cu: ${$.students.length} elevi, ${$.sessions.length} \u0219edin\u021Be. Descarc\u0103 un backup al datelor de acum dac\u0103 vrei s\u0103 le po\u021Bi recupera.` : "",
+        message: $ ? `Datele curente vor fi înlocuite cu: ${iasCu($.students.length, "elev", "elevi")}, ${iasCu($.sessions.length, "ședință", "ședințe")}. Descarcă un backup al datelor de acum dacă vrei să le poți recupera.` : "",
         confirmLabel: "Import\u0103",
         onConfirm: () => {
             r($), G(null), C(!1), X(""), Y(null)
@@ -15582,6 +15718,28 @@ function sS(n, e) {
     return 0
 }
 var u3 = [{
+    v: "v2.66.6.8",
+    titlu: "Acasă, pe file",
+    puncte: [
+        "Secțiunile de pe Acasă stau acum pe un singur rând, ca file cu pictograme: Astăzi (calendarul cu ziua de azi), Necesită atenție (semnul de pericol), Examene practice (volanul), Examene teoretice (ecranul de la sală), Gata de teoretic (steluța de pe numele elevilor), Școlarizări de completat (fișa cu creionul) și Statistici (graficul).",
+        "Una e mereu deschisă. La pornirea aplicației, Astăzi; atingi alta și se deschide aceea. Dacă pleci de pe Acasă (de pildă pe fișa unui elev) și te întorci, găsești deschisă tot fila de unde ai plecat.",
+        "Pe fiecare pictogramă, un număr arată câte sunt în ea: roșu la Necesită atenție, violet la Examene practice când ai un rezultat de notat, chihlimbar în rest. Filele goale se văd stinse, dar se deschid oricând.",
+        "Numele filei deschise e scris sub rând. La examene, alături: „următoarele 14 zile”.",
+        "În file nu mai e nimic de desfăcut: Gata de teoretic și examenele se văd direct, întregi. Cele la care trebuie să notezi rezultatul stau primele.",
+        "Examenele au acum filele lor, nu mai stau în Necesită atenție. Acolo rămân confirmările, ședințele fără status, cine dă azi teoreticul, spălatul mașinii și mementourile.",
+        "Numerele se scriu acum corect peste tot în aplicație: „1 ședință”, „1 ședință trecută fără status final” (nu „1 ședințe”), iar de la 20 în sus cu „de”: „20 de ședințe”, „21 de elevi”, „30 de zile” — dar „101 ședințe”, ca în română. La fel la elevi, zile, ani, minute, susțineri, propuneri și celelalte."
+    ],
+    scurt: "Pe Acasă, secțiunile stau acum pe un rând de pictograme: atingi una și se deschide."
+}, {
+    v: "v2.66.5.8",
+    titlu: "Adeverința, abia după ședințele făcute",
+    puncte: [
+        "„Așteaptă adeverința” și butonul „Am eliberat adeverința” apar abia când elevul a FĂCUT toate ședințele de dinainte de adeverință — toate, fără păstrare; toate în afară de ultimele păstrate, cu păstrare. Până acum apăreau și când restul ședințelor erau doar programate în calendar (de pildă la un elev cu 7 făcute din 15 și 8 programate).",
+        "Planul ține deoparte ultimele păstrate la fel ca înainte, iar avertismentul de la programarea de mână apare tot când iei una dintre ele.",
+        "La elevul fără păstrare, avertismentul („și-a făcut toate ședințele, iar adeverința nu e încă eliberată”) apare doar după ce chiar le-a făcut."
+    ],
+    scurt: null
+}, {
     v: "v2.65.5.8",
     titlu: "Adeverința, pe fiecare elev · disponibilitatea, și doar pe câteva zile",
     puncte: [
@@ -16327,7 +16485,7 @@ function x3(n) {
     };
     let t = Math.round((Ue(n.pana).getTime() - Ue(e).getTime()) / 864e5);
     return t <= 3 ? {
-        text: t === 0 ? "expir\u0103 azi" : `expir\u0103 \xEEn ${t} zile`,
+        text: t === 0 ? "expiră azi" : `expiră în ${iasCu(t, "zi", "zile")}`,
         culoare: "var(--accent-ink)"
     } : {
         text: `p\xE2n\u0103 la ${qe(n.pana)}`,
@@ -16941,7 +17099,7 @@ function y3() {
     function re() {
         let I = Ct.maxElevi || 0;
         if (I && n.students.filter(F => !F.withdrawn).length >= I) {
-            Y(`Licen\u021Ba ta cuprinde ${I} elevi. Pentru mai mul\u021Bi, scrie-mi.`, "error");
+            Y(`Licența ta cuprinde ${iasCu(I, "elev", "elevi")}. Pentru mai mulți, scrie-mi.`, "error");
             return
         }
         iasPuneVraj(!0)
@@ -16956,7 +17114,7 @@ function y3() {
         }
         let iasMax = Ct.maxElevi || 0;
         if (iasMax && n.students.filter(x => !x.withdrawn).length >= iasMax) {
-            Y(`Licen\u021Ba ta cuprinde ${iasMax} elevi. Pentru mai mul\u021Bi, scrie-mi.`, "error");
+            Y(`Licența ta cuprinde ${iasCu(iasMax, "elev", "elevi")}. Pentru mai mulți, scrie-mi.`, "error");
             return null
         }
         let V = {
@@ -16997,7 +17155,7 @@ function y3() {
         });
         iasPuneScolId(null);
         let iasNr = iasAcum.rt.schimbate;
-        Y(iasNr ? `\u0218colarizarea e pus\u0103. ${iasNr === 1 ? "O \u0219edin\u021B\u0103 de-a lui \u0219i-a" : iasNr + " \u0219edin\u021Be de-ale lui \u0219i-au"} schimbat felul (inclus\u0103 / suplimentar\u0103) dup\u0103 noul num\u0103r.` : "\u0218colarizarea e pus\u0103.")
+        Y(iasNr ? `Școlarizarea e pusă. ${iasNr === 1 ? "O ședință de-a lui și-a" : iasNr + " " + iasDe(iasNr) + "ședințe de-ale lui și-au"} schimbat felul (inclusă / suplimentară) după noul număr.` : "Școlarizarea e pusă.")
     }
 
     /* O taxă sau un plan nou, adăugat din pașii elevului nou sau de pe fișă. */
@@ -17306,7 +17464,7 @@ function y3() {
                     adeverintaDin: ""
                 }
             })
-        })), Y(F === "promovat" ? "Examen promovat \u2014 felicit\u0103ri!" : `Trecut \xEEn a\u0219teptare. Peste ${wf} zile \xEEi eliberezi adeverin\u021Ba.`)
+        })), Y(F === "promovat" ? "Examen promovat — felicitări!" : `Trecut în așteptare. Peste ${iasCu(wf, "zi", "zile")} îi eliberezi adeverința.`)
     }
 
     function Re(I) {
@@ -17332,7 +17490,7 @@ function y3() {
                 asteptare: !1,
                 adeverintaDin: Be()
             } : V)
-        })), Y(iasDupaExamen ? `Adeverin\u021B\u0103 eliberat\u0103. Poate fi programat \u2014 minimum ${vf} \u0219edin\u021Be p\xE2n\u0103 la examen.` : iasH && iasH.ramase > 0 ? "Adeverin\u021B\u0103 eliberat\u0103. Ultimele \u0219edin\u021Be se pot programa acum." : "Adeverin\u021B\u0103 eliberat\u0103. Poate fi programat din nou.")
+        })), Y(iasDupaExamen ? `Adeverință eliberată. Poate fi programat — minimum ${iasCu(vf, "ședință", "ședințe")} până la examen.` : iasH && iasH.ramase > 0 ? "Adeverință eliberată. Ultimele ședințe se pot programa acum." : "Adeverință eliberată. Poate fi programat din nou.")
     }
 
     function U(I, F, V) {
@@ -17445,7 +17603,7 @@ function y3() {
                 ...V,
                 sessions: ee
             }
-        }), setTimeout(() => Y(F ? `${F} propuneri \u0219terse.` : "N-a r\u0103mas nimic de \u0219ters."), 0)
+        }), setTimeout(() => Y(F ? `${iasCu(F, "propunere ștearsă", "propuneri șterse")}.` : "N-a rămas nimic de șters."), 0)
     }
 
     function ae(I) {
@@ -17483,7 +17641,7 @@ function y3() {
                 ...F,
                 sessions: ee
             }
-        }), Y(`${I.length} \u0219edin\u021Be propuse \u2014 a\u0219teapt\u0103 confirmare.`)
+        }), Y(`${iasCu(I.length, "ședință propusă", "ședințe propuse")} — așteaptă confirmare.`)
     }
 
     function Oe(I) {
@@ -17597,7 +17755,7 @@ function y3() {
             let ee = YA(V, I);
             return F = ee, ee.data
         }), setTimeout(() => {
-            F && Y(F.clashes > 0 ? `${F.name}: ${F.count} \u0219edin\u021Be ad\u0103ugate, ${F.clashes} suprapuse.` : `${F.name}: ${F.count} \u0219edin\u021Be ad\u0103ugate.`)
+            F && Y(F.clashes > 0 ? `${F.name}: ${iasCu(F.count, "ședință adăugată", "ședințe adăugate")}, ${iasCu(F.clashes, "suprapusă", "suprapuse")}.` : `${F.name}: ${iasCu(F.count, "ședință adăugată", "ședințe adăugate")}.`)
         }, 0)
     }
 
@@ -17639,7 +17797,7 @@ function y3() {
                 await navigator.share({
                     files: [De],
                     title: "\u0218edin\u021Be IAS"
-                }), Y(`${I.cate} \u0219edin\u021Be trimise \xEEn calendar.`);
+                }), Y(`${iasCu(I.cate, "ședință trimisă", "ședințe trimise")} în calendar.`);
                 return
             }
         } catch (De) {
@@ -17650,7 +17808,7 @@ function y3() {
             }),
             ee = URL.createObjectURL(V),
             te = document.createElement("a");
-        te.href = ee, te.download = F, document.body.appendChild(te), te.click(), document.body.removeChild(te), URL.revokeObjectURL(ee), Y(`${I.cate} \u0219edin\u021Be desc\u0103rcate. Deschide fi\u0219ierul ca s\u0103 intre \xEEn calendar.`)
+        te.href = ee, te.download = F, document.body.appendChild(te), te.click(), document.body.removeChild(te), URL.revokeObjectURL(ee), Y(`${iasCu(I.cate, "ședință descărcată", "ședințe descărcate")}. Deschide fișierul ca să intre în calendar.`)
     }
     async function So() {
         let I = ma(),
@@ -17684,7 +17842,7 @@ function y3() {
     }
 
     function Mu(I) {
-        ce(() => I), Y(`Backup importat: ${I.students.length} elevi, ${I.sessions.length} \u0219edin\u021Be.`)
+        ce(() => I), Y(`Backup importat: ${iasCu(I.students.length, "elev", "elevi")}, ${iasCu(I.sessions.length, "ședință", "ședințe")}.`)
     }
     let Ct = Cw(_);
     B.current = !!Ct.blocat;
