@@ -7296,7 +7296,9 @@ function zk({
         iasProv = n.students.filter(iasProvizoriu),
         iasTeoAzi = S.filter(x => x.kind === "teoretic" && x.date === l),
         iasSpala = iasExamenMaine(n, l).length > 0 && !iasSpalatPus(n, l),
-        iasNrAtentie = (y > 0 ? 1 : 0) + (iasTeoAzi.length ? 1 : 0) + (iasSpala ? 1 : 0) + (h > 0 ? 1 : 0) + ne.length,
+        /* Numărul de pe filă numără lucrurile, nu rândurile: 3 ședințe care
+           așteaptă confirmare fac 3, chiar dacă stau pe un singur rând. */
+        iasNrAtentie = y + h + iasTeoAzi.length + (iasSpala ? 1 : 0) + ne.length,
         iasExPr = S.filter(x => x.kind === "practic"),
         iasExTe = S.filter(x => x.kind === "teoretic"),
         iasTaburi = [
@@ -7966,8 +7968,11 @@ function Hk({
             // intervalul de examen din grila orei
             iasEx = v0(n.students, A).length > 0,
             iasTeo = iasTeoreticeZi(n.students, A).length > 0,
-            // ziua în care s-a dat deja examen rămâne însemnată
-            iasExTrecut = iasExameneDate(n.students, A).length > 0,
+            // ziua în care s-a dat deja examen rămâne însemnată — tot după
+            // fel: plin dacă a fost și un practic, punctat dacă doar teoretic
+            iasDateZi = iasExameneDate(n.students, A),
+            iasExTrecut = iasDateZi.length > 0,
+            iasExTrecutPractic = iasDateZi.some(X => X.fel !== "teoretic"),
             /* Zilele pe care le-ai barat cu mâna se văd din bandă, fără să
                intri în ele: un semn de exclamare în colț și o umbră caldă peste
                căsuță. Pauzele de masă nu se socotesc aici — ele sunt în fiecare
@@ -7995,7 +8000,7 @@ function Hk({
             style: (iasEx || iasTeo || iasExTrecut) ? {
                 borderColor: "var(--violet)",
                 borderWidth: 2,
-                borderStyle: (iasEx || (iasExTrecut && !iasTeo)) ? "solid" : "dashed",
+                borderStyle: (iasEx || iasExTrecutPractic) ? "solid" : "dashed",
                 boxShadow: C ? "none" : "0 0 0 2px color-mix(in srgb, var(--violet) 18%, transparent)"
             } : void 0,
             title: [
@@ -8057,20 +8062,24 @@ function Hk({
     (() => {
         let iasDate = iasExameneDate(n.students, r);
         if (!iasDate.length) return null;
+        /* Fiecare elev stă în chenarul felului de examen, ca ziua din bandă:
+           plin la practic, punctat la teoretic. */
         return o.default.createElement("div", {
             className: "mx-4 mb-3 rounded-xl px-3.5 py-3",
+            "data-ias-examene-date": "",
             style: {
-                background: "color-mix(in srgb, var(--violet) 8%, transparent)",
-                border: "1px solid var(--violet)"
+                background: "color-mix(in srgb, var(--violet) 8%, transparent)"
             }
         },
             o.default.createElement("div", {
                 className: "text-xs font-semibold uppercase tracking-wide mb-1.5",
                 style: { color: "var(--violet)" }
             }, iasDate.length === 1 ? "Examen dat în ziua asta" : `${iasCu(iasDate.length, "examen dat", "examene date")} în ziua asta`),
-            iasDate.map(x => o.default.createElement("div", {
+            o.default.createElement("div", { className: "space-y-1.5" }, iasDate.map(x => o.default.createElement("div", {
                 key: x.id,
-                className: "flex items-center gap-2 py-1"
+                "data-ias-examen-dat": x.fel === "teoretic" ? "teoretic" : "practic",
+                className: "flex items-center gap-2 rounded-lg px-2.5 py-1.5",
+                style: { border: `1.5px ${x.fel === "teoretic" ? "dashed" : "solid"} var(--violet)` }
             },
                 o.default.createElement("span", {
                     className: "text-sm flex-1 min-w-0 truncate text-slate-900"
@@ -8083,7 +8092,7 @@ function Hk({
                     style: x.rezultat === "promovat"
                         ? { background: "var(--ok-soft)", color: "var(--ok)", border: "1px solid var(--ok-line)" }
                         : { background: "var(--bad-soft)", color: "var(--bad)", border: "1px solid var(--bad-line)" }
-                }, x.rezultat === "promovat" ? "promovat" : "respins"))))
+                }, x.rezultat === "promovat" ? "promovat" : "respins")))))
     })(),
     (() => {
         /* Teoreticele zilei, cu aceleași butoane ca practicul: îl notezi din
@@ -8521,24 +8530,70 @@ function Hk({
                     }, "+ ", Y.name.split(" ").slice(0, 2).join(" "), E2(Lf, { student: Y, size: 12, sesiuni: n.sessions, setari: n.settings }))))))
             }),
             /* intervalele barate și pauzele */
+            /* Hașurile se amestecă doar unde se suprapun: sub banda examenului
+               practic, cât ține suprapunerea; la teoretic, un singur rând — cel
+               în care cade ora lui, ca în listă. În rest, hașura simplă de
+               „indisponibil", pe toată suprafața intervalului. */
             c.filter(N => N.end > iasS && N.start < iasE).map((N, k0) => {
                 let q = Math.max(iasS, N.start), w = Math.min(iasE, N.end),
-                    iasCuEx = !!y0(G, q, w - q) || iasTeo.some(Y => Number(Y.theoryExamOra) >= q && Number(Y.theoryExamOra) < w);
+                    iasInalt = iasY(w) - iasY(q),
+                    iasZone = [];
+                G.forEach(Z => {
+                    let iasZa = Math.max(q, Z.start), iasZb = Math.min(w, Z.end);
+                    iasZb > iasZa && !iasZone.some(x => x.fel === "practic" && x.a === iasZa && x.b === iasZb) && iasZone.push({ a: iasZa, b: iasZb, fel: "practic" })
+                });
+                iasTeo.forEach(Y => {
+                    let m = Number(Y.theoryExamOra);
+                    if (!(m >= q && m < w)) return;
+                    let iasRandA = b.find(A => m >= A && m < A + _),
+                        iasZa = Math.max(q, iasRandA != null ? iasRandA : m),
+                        iasZb = Math.min(w, (iasRandA != null ? iasRandA : m) + _),
+                        iasDeja = iasZone.find(x => x.fel === "teoretic" && x.a === iasZa);
+                    if (!(iasZb > iasZa)) return;
+                    iasDeja ? iasDeja.nume.push(Y.name.split(" ")[0]) : iasZone.push({ a: iasZa, b: iasZb, fel: "teoretic", nume: [Y.name.split(" ")[0]] })
+                });
+                /* Unde scriem „Indisponibil": în prima bucată rămasă simplă
+                   destul de înaltă pentru un rând de text. */
+                let iasTaieturi = iasZone.slice().sort((x, z) => x.a - z.a),
+                    iasSimple = [], iasPana = q;
+                iasTaieturi.forEach(x => { x.a > iasPana && iasSimple.push([iasPana, x.a]), iasPana = Math.max(iasPana, x.b) });
+                iasPana < w && iasSimple.push([iasPana, w]);
+                let iasLoc = iasSimple.find(([x, z]) => iasY(z) - iasY(x) >= 22),
+                    iasTextSus = iasLoc ? iasY(iasLoc[0]) - iasY(q) + (iasY(iasLoc[1]) - iasY(iasLoc[0]) > 30 ? 4 : 0) : null;
                 return E2("div", {
                     key: "b" + k0,
-                    "data-ias-rand": iasCuEx ? "examen-indisponibil" : "indisponibil",
-                    className: "absolute rounded-xl border border-dashed flex items-start px-3 text-xs",
+                    "data-ias-rand": iasZone.length ? "examen-indisponibil" : "indisponibil",
+                    "aria-label": `Indisponibil ${Se(q)}\u2013${Se(w)}${N.note ? ` \xB7 ${N.note}` : ""}`,
+                    className: "absolute rounded-xl border border-dashed text-xs",
                     style: {
-                        ...iasPeAxa, top: iasY(q) + 2, height: Math.max(18, iasY(w) - iasY(q) - 4),
-                        paddingTop: iasY(w) - iasY(q) > 30 ? 6 : 1, overflow: "hidden",
-                        borderColor: iasCuEx ? "var(--violet)" : "var(--line-2)",
-                        color: iasCuEx ? "var(--violet)" : "var(--muted)",
-                        backgroundImage: iasCuEx
-                            ? iasHasura + ", repeating-linear-gradient(45deg, color-mix(in srgb, var(--violet) 20%, transparent) 0 7px, transparent 7px 14px)"
-                            : iasHasura
+                        ...iasPeAxa, top: iasY(q) + 2, height: Math.max(18, iasInalt - 4), overflow: "hidden",
+                        borderColor: "var(--line-2)", color: "var(--muted)",
+                        backgroundImage: iasHasura
                     }
-                }, E2("span", { className: "font-mono-time shrink-0", style: { marginRight: 8 } }, Se(q), "–", Se(w)),
-                    E2("span", { className: "truncate" }, iasCuEx ? "Examen \xB7 indisponibil" : "Indisponibil", N.note ? ` \xB7 ${N.note}` : ""))
+                },
+                    iasZone.map(x => E2("div", {
+                        key: x.fel + x.a,
+                        "data-ias-rand-zona": x.fel,
+                        className: "absolute flex items-start px-3",
+                        style: {
+                            left: 0, right: 0,
+                            top: iasY(x.a) - iasY(q) - 2 + (x.a === q ? 0 : 1),
+                            height: Math.max(14, iasY(x.b) - iasY(x.a) - (x.a === q ? 0 : 1) - (x.b === w ? 2 : 1)),
+                            /* peste hașura simplă de dedesubt, încă una, mov */
+                            backgroundImage: "repeating-linear-gradient(45deg, color-mix(in srgb, var(--violet) 20%, transparent) 0 7px, transparent 7px 14px)",
+                            borderRadius: 10,
+                            border: x.fel === "teoretic" ? "1.5px dashed var(--violet)" : "none",
+                            color: "var(--violet)",
+                            paddingTop: iasY(x.b) - iasY(x.a) > 30 ? 5 : 1
+                        }
+                    }, x.fel === "teoretic" ? E2("span", { className: "truncate" },
+                        E2("span", { className: "font-mono-time", style: { marginRight: 8 } }, Se(Math.max(q, x.a))),
+                        `Teoretic \xB7 ${x.nume.join(", ")} \xB7 indisponibil`) : null)),
+                    iasTextSus != null ? E2("div", {
+                        className: "absolute flex items-start px-3",
+                        style: { left: 0, right: 0, top: iasTextSus, height: 18, lineHeight: "18px" }
+                    }, E2("span", { className: "font-mono-time shrink-0", style: { marginRight: 8 } }, Se(q), "\u2013", Se(w)),
+                        E2("span", { className: "truncate" }, "Indisponibil", N.note ? ` \xB7 ${N.note}` : "")) : null)
             }),
             /* teoreticul: o linie la ora lui și un punct pe marginea orelor. Nu-ți
                ocupă mașina; golul în care cade îl pomenește în textul lui. */
@@ -15718,6 +15773,17 @@ function sS(n, e) {
     return 0
 }
 var u3 = [{
+    v: "v2.66.7.8",
+    titlu: "Hașuri și chenare, unde le e locul",
+    puncte: [
+        "Pe fila Necesită atenție de pe Acasă, numărul arată câte lucruri sunt, nu câte rânduri: 3 ședințe care așteaptă confirmare și 2 fără status fac 5.",
+        "Pe axa zilei, hașura de examen se amestecă cu cea de indisponibil doar unde se suprapun. Zi barată toată, cu examen practic dimineața: amestecat doar sub banda examenului, după aceea hașura simplă de indisponibil.",
+        "La teoretic, partea amestecată se strânge la un singur rând — cel în care cade ora examenului, ca în listă —, cu chenar mov întrerupt și numele elevului. Restul intervalului rămâne cu hașura simplă, pe toată suprafața.",
+        "În banda zilelor, ziua în care s-a dat doar teoretic are chenar mov întrerupt și după ce ai notat rezultatul; plin rămâne doar dacă a fost și un practic.",
+        "În caseta „Examene date în ziua asta”, fiecare elev stă în chenarul felului lui: întrerupt la teoretic, plin la practic."
+    ],
+    scurt: null
+}, {
     v: "v2.66.6.8",
     titlu: "Acasă, pe file",
     puncte: [
