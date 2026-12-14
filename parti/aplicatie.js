@@ -2673,23 +2673,43 @@ function iasGoluriZi(setari, data, sesiuni, blocuri, examene) {
    intervalul de după (cât o ședință mai târziu), dacă poate atunci, așa că un
    gol lung primește sugestii pe mai multe intervale, nu doar la început.
    Orele sunt pe grila zilei, ca în listă; cele trecute nu se propun.
+   Ritmul, ca în Plan: întâi cei odihniți. Cine a avut ședință ieri (sau are
+   deja una mâine) vine doar acolo unde nu s-a găsit nimeni altcineva — la
+   orele la care nu stă propus niciun elev odihnit.
    Întoarce { ora: [elevi] }. */
-function iasSugestiiZi(setari, data, candidati, goluri, durata, pas) {
+function iasSugestiiZi(setari, data, candidati, goluri, durata, pas, sesiuni) {
     var pz = iasProgramZi(setari, data), timpi = [], rand = {};
     (goluri || []).forEach(function (g) {
         for (var t = pz.startMin + Math.ceil((g[0] - pz.startMin) / pas) * pas; t + durata <= g[1]; t += pas)
             if (!iasOraTrecuta(data, t)) timpi.push(t)
     });
     if (!timpi.length) return rand;
-    (candidati || []).forEach(function (Y) {
-        var poate = timpi.filter(function (t) { return !C0(Y, data, t, durata) && iasPoateAtunci(Y, data, t, durata) }),
-            t = poate[0];
-        while (t != null) {
-            if ((rand[t] || []).length < 2) { (rand[t] = rand[t] || []).push(Y); return }
-            var urm = t + durata;
-            t = poate.find(function (x) { return x >= urm })
-        }
-    });
+    var ieri = ft(pn(Ue(data), -1)), maine = ft(pn(Ue(data), 1)),
+        obosit = function (Y) {
+            return (sesiuni || []).some(function (x) {
+                return x.studentId === Y.id && x.status !== "cancelled" && !x.otherInstructor && (x.date === ieri || x.date === maine)
+            })
+        },
+        odihniti = (candidati || []).filter(function (Y) { return !obosit(Y) }),
+        obositi = (candidati || []).filter(obosit),
+        /* orele la care e propus deja un elev odihnit, cu tot cu cele care
+           s-ar suprapune cu ședința lui */
+        cuOdihnit = function (t) {
+            return Object.keys(rand).some(function (s) { return Math.abs(t - Number(s)) < durata && rand[s].some(function (Y) { return !obosit(Y) }) })
+        },
+        pune = function (Y, poate) {
+            var t = poate[0];
+            while (t != null) {
+                if ((rand[t] || []).length < 2) { (rand[t] = rand[t] || []).push(Y); return }
+                var urm = t + durata;
+                t = poate.find(function (x) { return x >= urm })
+            }
+        },
+        poateLa = function (Y) {
+            return timpi.filter(function (t) { return !C0(Y, data, t, durata) && iasPoateAtunci(Y, data, t, durata) })
+        };
+    odihniti.forEach(function (Y) { pune(Y, poateLa(Y)) });
+    obositi.forEach(function (Y) { pune(Y, poateLa(Y).filter(function (t) { return !cuOdihnit(t) })) });
     return rand
 }
 var mu = Array.from({
@@ -7879,7 +7899,7 @@ function Hk({
         /* Sugestiile zilei, aceleași în listă și pe axă: pe orele la care
            fiecare elev chiar poate, câte cel mult doi la aceeași oră. */
         iasSugZi = (0, o.useMemo)(() => $ && E.length && b.length
-            ? iasSugestiiZi(n.settings, r, E, iasGoluriZi(n.settings, r, x, c, G), h, _) : {}, [n, r, E, G]);
+            ? iasSugestiiZi(n.settings, r, E, iasGoluriZi(n.settings, r, x, c, G), h, _, n.sessions) : {}, [n, r, E, G]);
     return o.default.createElement("div", {
         className: "pb-4"
     }, o.default.createElement("div", {
@@ -15773,6 +15793,15 @@ function sS(n, e) {
     return 0
 }
 var u3 = [{
+    v: "v2.67.7.8",
+    titlu: "Ritmul, și în sugestiile din calendar",
+    puncte: [
+        "Sugestiile rapide din calendar („Umple golul”, în listă și pe axă) țin cont de ritm, ca Planul: întâi elevii odihniți.",
+        "Elevul care a avut ședință ieri — sau are deja una mâine — apare doar la orele la care nu s-a găsit nimeni altcineva. Dacă în ziua aceea nu poate nimeni altcineva, apare el, ca ziua să nu rămână goală.",
+        "Pauza scrisă pe fișa elevului („Ritm minim”) rămâne lege: elevul nu e propus prea aproape de altă ședință, oricât de goală ar fi ziua."
+    ],
+    scurt: null
+}, {
     v: "v2.66.7.8",
     titlu: "Hașuri și chenare, unde le e locul",
     puncte: [
