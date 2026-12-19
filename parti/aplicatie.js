@@ -7894,11 +7894,660 @@ function Ok({
     }, "Renun\u021B\u0103")))
 }
 
+/* ============ MUTAREA ȘEDINȚELOR PRIN TRAGERE ============
+   În calendarul zilei — pe Axă sau în Listă — o ședință se apucă (apăsare
+   lungă pe telefon și tabletă, click și tragere cu mouse-ul sau trackpadul)
+   și se lasă:
+   • peste altă ședință: cele două își schimbă orele între ele, restul rămân;
+   • pe o oră liberă: se mută doar ea; golul rămas în urmă rămâne gol.
+   Mutările stau întâi într-o ciornă: se văd în calendar, se dau înapoi pas
+   cu pas, iar în program intră abia la „Salvează" — toate odată sau niciuna.
+   Elevii se anunță doar după salvare și doar cei mutați cu adevărat.
+   O singură implementare, cu evenimentele pe care le are orice browser
+   modern: atingere pe Android și iPhone, mouse și trackpad pe Windows și
+   macOS. Fără nicio bibliotecă în plus. */
+var iasCiornaMutari = { data: null, pasi: [] };
+
+function iasCiornaHarta(data) {
+    var c = iasCiornaMutari;
+    return c.data === data && c.pasi.length ? c.pasi[c.pasi.length - 1] : null
+}
+
+function iasCuHarta(sesiuni, data, harta) {
+    return harta ? sesiuni.map(function (s) {
+        return s.date === data && harta[s.id] != null ? Object.assign({}, s, { startMin: harta[s.id] }) : s
+    }) : sesiuni
+}
+
+/* Ce se poate apuca: o ședință a ta, programată sau în așteptare, care n-a
+   început încă. Cele făcute, anulate, trecute sau cu alt instructor stau pe loc. */
+function iasSeMuta(s) {
+    return !!s && (s.status === "scheduled" || s.status === "pending") && !s.otherInstructor
+        && !(s.date < Be()) && !iasOraTrecuta(s.date, s.startMin)
+}
+
+/* Poate sta ședința la ora asta? Întoarce motivul pentru care nu, sau null.
+   La un schimb între două ședințe la fel de lungi, orele rămân exact cele
+   deja ocupate — acolo contează doar să nu se suprapună. */
+function iasMutareLoc(stare, data, sesZi, ses, start, ignor, doarSuprapuneri) {
+    var set = stare.settings, d = or(ses, set);
+    if (iasOraTrecuta(data, start)) return "Ora a trecut deja.";
+    if (!doarSuprapuneri) {
+        if (!(set.workDays || []).includes(Ue(data).getDay())) return "Ziua nu e în programul tău de lucru.";
+        var pz = iasProgramZi(set, data);
+        if (start < pz.startMin || start + d > pz.endMin) return "În afara programului (" + Se(pz.startMin) + "–" + Se(pz.endMin) + ").";
+        var bl = bf(b0(set, data), start, d);
+        if (bl) return bl.pauza ? "Peste pauza ta (" + bl.note + ")." : "Peste un interval marcat indisponibil" + (bl.note ? " (" + bl.note + ")" : "") + ".";
+        var ex = y0(v0(stare.students, data), start, d);
+        if (ex) return "Peste examenul practic al lui " + ex.student.name + ".";
+    }
+    var alta = sesZi.find(function (x) {
+        return ignor.indexOf(x.id) < 0 && x.status !== "cancelled" && !x.otherInstructor && bu(start, d, x.startMin, or(x, set))
+    });
+    if (alta) {
+        var el = stare.students.find(function (y) { return y.id === alta.studentId });
+        return "Se suprapune cu " + (el ? el.name : "altă ședință") + " (" + Se(alta.startMin) + ").";
+    }
+    return null
+}
+
+/* O mutare încercată peste ciorna de acum. Întoarce harta nouă — doar ce
+   diferă de programul salvat —, sau motivul pentru care nu se poate. */
+function iasMutareIncearca(stare, data, harta, idA, tinta) {
+    var set = stare.settings,
+        sesZi = iasCuHarta(stare.sessions.filter(function (s) { return s.date === data && s.status !== "cancelled" }), data, harta),
+        A = sesZi.find(function (s) { return s.id === idA }),
+        nou = Object.assign({}, harta || {}), motiv = null, cu = null;
+    if (!A || !tinta) return { motiv: "", harta: harta };
+    if (tinta.fel === "schimb") {
+        cu = sesZi.find(function (s) { return s.id === tinta.cu }) || null;
+        if (!cu) return { motiv: "Ședința nu mai e în zi.", harta: harta };
+        var numeB = (stare.students.find(function (y) { return y.id === cu.studentId }) || {}).name || "elevului",
+            egale = or(A, set) === or(cu, set);
+        if (!iasSeMuta(cu)) motiv = cu.status === "completed" ? "Ședința lui " + numeB + " e deja făcută." : "Ședința lui " + numeB + " nu se mai poate muta.";
+        else motiv = iasMutareLoc(stare, data, sesZi, A, cu.startMin, [A.id, cu.id], egale)
+            || iasMutareLoc(stare, data, sesZi, cu, A.startMin, [A.id, cu.id], egale)
+            || (bu(cu.startMin, or(A, set), A.startMin, or(cu, set)) ? "Cele două ședințe s-ar suprapune." : null);
+        nou[A.id] = cu.startMin, nou[cu.id] = A.startMin
+    } else if (tinta.fel === "liber") {
+        if (tinta.start === A.startMin) return { motiv: "", acasa: !0, harta: harta };
+        motiv = iasMutareLoc(stare, data, sesZi, A, tinta.start, [A.id], !1);
+        nou[A.id] = tinta.start
+    }
+    if (motiv) return { motiv: motiv, harta: harta, cu: cu };
+    stare.sessions.forEach(function (s) { nou[s.id] != null && s.date === data && s.startMin === nou[s.id] && delete nou[s.id] });
+    return { motiv: null, harta: nou, cu: cu }
+}
+
+/* Ce s-a mutat cu adevărat față de programul salvat. */
+function iasMutariFacute(stare, data, harta) {
+    if (!harta) return [];
+    return stare.sessions.filter(function (s) { return s.date === data && harta[s.id] != null && harta[s.id] !== s.startMin })
+        .map(function (s) { return { id: s.id, studentId: s.studentId, de: s.startMin, la: harta[s.id] } })
+        .sort(function (a, b) { return a.la - b.la })
+}
+
+/* Ce e bine să știi despre elev la ora nouă. Nu oprește mutarea: tu vorbești
+   cu el, dar o vezi înainte să salvezi. */
+function iasMutareAvertismente(stare, data, m) {
+    var el = stare.students.find(function (y) { return y.id === m.studentId }),
+        s = stare.sessions.find(function (y) { return y.id === m.id }), w = [];
+    if (!el || !s) return w;
+    var d = or(s, stare.settings), t = C0(el, data, m.la, d);
+    t && w.push("e în tură (" + E0(t) + ")");
+    iasPoateAtunci(el, data, m.la, d) || w.push("a spus că atunci nu poate");
+    return w
+}
+
+/* Tranzacția. Întâi se verifică pe programul de acum: fiecare ședință trebuie
+   să fie exact unde era când ai mutat-o, iar la final nimic nu se suprapune.
+   Abia apoi se scriu toate mutările dintr-o dată. Altfel, nimic. */
+function iasMutariVerifica(stare, data, schimbari) {
+    if (!schimbari || !schimbari.length) return "Nu e nimic de salvat.";
+    for (var i = 0; i < schimbari.length; i++) {
+        var m = schimbari[i], s = stare.sessions.find(function (y) { return y.id === m.id });
+        if (!s || s.date !== data || s.startMin !== m.de || s.status === "cancelled" || s.status === "completed")
+            return "Programul zilei s-a schimbat între timp. Nu s-a salvat nimic — mută din nou.";
+    }
+    var harta = {};
+    schimbari.forEach(function (m) { harta[m.id] = m.la });
+    var zi = iasCuHarta(stare.sessions.filter(function (s) { return s.date === data && s.status !== "cancelled" && !s.otherInstructor }), data, harta);
+    for (var j = 0; j < schimbari.length; j++) {
+        var x = zi.find(function (y) { return y.id === schimbari[j].id });
+        if (!x) continue;
+        var alta = zi.find(function (y) { return y.id !== x.id && bu(x.startMin, or(x, stare.settings), y.startMin, or(y, stare.settings)) });
+        if (alta) return "Ședințele s-ar suprapune. Nu s-a salvat nimic.";
+    }
+    return null
+}
+
+function iasMutariAplica(F, data, schimbari, la, nota) {
+    if (iasMutariVerifica(F, data, schimbari)) return F;
+    var harta = {};
+    schimbari.forEach(function (m) { harta[m.id] = m.la });
+    return Object.assign({}, F, {
+        sessions: F.sessions.map(function (s) {
+            return harta[s.id] != null && s.date === data ? Object.assign({}, s, {
+                startMin: harta[s.id],
+                history: (s.history || []).concat([{
+                    at: la,
+                    action: "Reprogramat\u0103: " + qe(data) + " " + Se(s.startMin) + " \u2192 " + qe(data) + " " + Se(harta[s.id]) + (nota || "")
+                }])
+            }) : s
+        })
+    })
+}
+
+/* Dacă scrierea pe telefon nu reușește, se desface exact ce s-a pus: orele
+   vechi la loc și fără rândul din istoric. Calendarul nu rămâne pe jumătate. */
+function iasMutariDesface(F, data, schimbari, la) {
+    var vechi = {};
+    schimbari.forEach(function (m) { vechi[m.id] = m });
+    return Object.assign({}, F, {
+        sessions: F.sessions.map(function (s) {
+            var m = vechi[s.id];
+            return m && s.date === data && s.startMin === m.la ? Object.assign({}, s, {
+                startMin: m.de,
+                history: (s.history || []).filter(function (h) { return h.at !== la })
+            }) : s
+        })
+    })
+}
+
+/* Mesajele pentru elevii mutați: cel de reprogramare, cu ora veche și cea nouă. */
+function iasMutariTexte(stare, data, schimbari) {
+    var t = {};
+    schimbari.forEach(function (m) {
+        var s = stare.sessions.find(function (y) { return y.id === m.id }),
+            el = stare.students.find(function (y) { return y.id === m.studentId });
+        if (!s || !el) return;
+        t[m.id] = yw("rescheduled", el, Object.assign({}, s, { date: data, startMin: m.la }), { date: data, startMin: m.de, location: s.location || "" }, stare.settings)
+    });
+    return t
+}
+
+/* Coada mesajelor după salvare se ține minte: dacă telefonul repornește
+   aplicația cât ești în WhatsApp, o regăsești cu ce ai trimis deja bifat. */
+var IAS_MUTARI_ANUNT = "ias:mutari-anunt";
+function iasMutariTine(ma) {
+    try {
+        localStorage.setItem(IAS_MUTARI_ANUNT, JSON.stringify({
+            la: ma.la || Date.now(), data: ma.data, schimbari: ma.schimbari,
+            alese: ma.alese, texte: ma.texte, trimise: ma.trimise
+        }))
+    } catch {}
+}
+function iasMutariUita() {
+    try { localStorage.removeItem(IAS_MUTARI_ANUNT) } catch {}
+}
+function iasMutariRamase(stare) {
+    try {
+        var x = JSON.parse(localStorage.getItem(IAS_MUTARI_ANUNT) || "null");
+        if (!x || !x.schimbari || !(Date.now() - x.la < 12 * 36e5)) return iasMutariUita(), null;
+        var toate = x.schimbari.every(function (m) {
+            var s = ((stare && stare.sessions) || []).find(function (y) { return y.id === m.id });
+            return s && s.date === x.data && s.startMin === m.la
+        });
+        if (!toate) return iasMutariUita(), null;
+        return Object.assign({ etapa: "trimite" }, x)
+    } catch {
+        return null
+    }
+}
+
+/* ---- Tragerea: aceleași gesturi pe orice ecran ----
+   Telefon și tabletă: ții apăsat puțin pe ședință, apoi o tragi. O atingere
+   scurtă o deschide ca până acum, iar o glisare rapidă derulează pagina.
+   Mouse și trackpad: o apuci și o tragi; un click simplu o deschide.
+   În timp ce tragi, deasupra degetului stă o lupă cu ora locului de sub el —
+   degetul acoperă rândul, lupa ți-l arată mare. Esc renunță. */
+var iasTrag = { ctx: null, st: null };
+
+function iasTrageId(el) {
+    return el.getAttribute("data-ias-sedinta-axa") || el.getAttribute("data-ias-sedinta-lista")
+}
+
+function iasTrageRef(el) {
+    if (!el || el.__iasTrage) return;
+    el.__iasTrage = 1;
+    el.addEventListener("touchstart", iasTrageTouchStart, { passive: !0 });
+    /* neapărat activ (passive: false): odată apucată ședința, pagina nu mai
+       derulează sub deget */
+    el.addEventListener("touchmove", iasTrageTouchMove, { passive: !1 });
+    el.addEventListener("touchend", iasTrageTouchEnd, { passive: !1 });
+    el.addEventListener("touchcancel", iasTrageRenunta);
+    el.addEventListener("pointerdown", iasTragePointerDown);
+    el.addEventListener("contextmenu", function (ev) { iasTrag.st && ev.preventDefault() })
+}
+
+function iasTrageTouchStart(ev) {
+    if (iasTrag.st) { iasTrageRenunta(); return }
+    if (ev.touches.length !== 1) return;
+    var el = ev.currentTarget, id = iasTrageId(el), c = iasTrag.ctx;
+    if (!c || !c.poate(id)) return;
+    var t = ev.touches[0];
+    iasTrag.st = {
+        el: el, id: id, x0: t.clientX, y0: t.clientY, x: t.clientX, y: t.clientY, activ: !1, touch: !0,
+        timer: setTimeout(iasTrageActiveaza, 380)
+    }
+}
+
+function iasTrageTouchMove(ev) {
+    var st = iasTrag.st;
+    if (!st || !st.touch) return;
+    if (ev.touches.length !== 1) { iasTrageRenunta(); return }
+    var t = ev.touches[0];
+    st.x = t.clientX, st.y = t.clientY;
+    if (!st.activ) {
+        /* s-a mișcat înainte să fie apucată: derulează, nu trage */
+        (Math.abs(st.x - st.x0) > 10 || Math.abs(st.y - st.y0) > 10) && iasTrageRenunta();
+        return
+    }
+    ev.cancelable && ev.preventDefault();
+    iasTrageMisca()
+}
+
+function iasTrageTouchEnd(ev) {
+    var st = iasTrag.st;
+    if (!st || !st.touch) return;
+    if (st.activ) ev.cancelable && ev.preventDefault(), iasTrageLasa();
+    else clearTimeout(st.timer), iasTrag.st = null
+}
+
+function iasTragePointerDown(ev) {
+    if (ev.pointerType !== "mouse" || ev.button !== 0 || iasTrag.st) return;
+    var el = ev.currentTarget, id = iasTrageId(el), c = iasTrag.ctx;
+    if (!c || !c.poate(id)) return;
+    iasTrag.st = { el: el, id: id, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, activ: !1, touch: !1 };
+    window.addEventListener("pointermove", iasTragePointerMove, !0);
+    window.addEventListener("pointerup", iasTragePointerUp, !0);
+    window.addEventListener("pointercancel", iasTrageRenunta, !0)
+}
+
+function iasTrageScoateMouse() {
+    window.removeEventListener("pointermove", iasTragePointerMove, !0);
+    window.removeEventListener("pointerup", iasTragePointerUp, !0);
+    window.removeEventListener("pointercancel", iasTrageRenunta, !0)
+}
+
+function iasTragePointerMove(ev) {
+    var st = iasTrag.st;
+    if (!st || st.touch) return;
+    st.x = ev.clientX, st.y = ev.clientY;
+    if (!st.activ) {
+        if (Math.abs(st.x - st.x0) + Math.abs(st.y - st.y0) < 6) return;
+        iasTrageActiveaza()
+    }
+    ev.preventDefault();
+    iasTrageMisca()
+}
+
+function iasTragePointerUp() {
+    var st = iasTrag.st;
+    if (!st || st.touch) return;
+    iasTrageScoateMouse();
+    st.activ ? iasTrageLasa() : iasTrag.st = null
+}
+
+function iasTrageTasta(ev) {
+    ev.key === "Escape" && (ev.preventDefault(), iasTrageRenunta())
+}
+
+/* Elementul care derulează: cel mai apropiat părinte cu bară de derulare,
+   altfel pagina. */
+function iasTrageDerulant(el) {
+    for (var p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        var o = getComputedStyle(p).overflowY;
+        if ((o === "auto" || o === "scroll") && p.scrollHeight > p.clientHeight + 2) return p
+    }
+    return document.scrollingElement || document.documentElement
+}
+
+/* Locurile, măsurate o singură dată, când apuci ședința: în timp ce tragi,
+   celelalte se mută pe ecran (previzualizarea), dar țintele rămân cele pe
+   care le vedeai când ai apucat — altfel ținta ar fugi de sub deget. */
+function iasTrageMasoara(st) {
+    var rad = st.el.closest("[data-ias-zi-tragere]") || document,
+        sus = st.sc.scrollTop,
+        dr = function (e) { var b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top + sus, b: b.bottom + sus } },
+        axa = rad.querySelector("[data-ias-axa-scara]");
+    return {
+        ses: Array.prototype.map.call(rad.querySelectorAll("[data-ias-sedinta-axa],[data-ias-sedinta-lista]"), function (e) { return { id: iasTrageId(e), b: dr(e) } }),
+        loc: Array.prototype.map.call(rad.querySelectorAll("[data-ias-loc-lista]"), function (e) { return { start: Number(e.getAttribute("data-ias-loc-lista")), b: dr(e) } }),
+        axa: axa ? {
+            b: dr(axa),
+            s: Number(axa.getAttribute("data-ias-axa-scara")),
+            px: Number(axa.getAttribute("data-ias-axa-px")),
+            pz: Number(axa.getAttribute("data-ias-axa-program")),
+            pas: Number(axa.getAttribute("data-ias-axa-pas"))
+        } : null
+    }
+}
+
+function iasTrageActiveaza() {
+    var st = iasTrag.st, c = iasTrag.ctx;
+    if (!st || st.activ || !c) return;
+    if (!st.el.isConnected) { iasTrag.st = null; return }
+    st.activ = !0;
+    var r = st.el.getBoundingClientRect();
+    st.dy = st.y0 - r.top;
+    st.sc = iasTrageDerulant(st.el);
+    st.m = iasTrageMasoara(st);
+    var rad = document.querySelector("[data-skin]") || document.body,
+        g = st.el.cloneNode(!0),
+        l = document.createElement("div");
+    g.removeAttribute("data-ias-sedinta-axa"), g.removeAttribute("data-ias-sedinta-lista");
+    g.setAttribute("aria-hidden", "true"), g.setAttribute("data-ias-fantoma", "");
+    Object.assign(g.style, {
+        position: "fixed", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px",
+        margin: "0", zIndex: "88", pointerEvents: "none", opacity: ".96", transform: "scale(1.03)",
+        transition: "none", boxShadow: "0 16px 36px -12px rgba(0,0,0,.5), 0 0 0 2px var(--accent)"
+    });
+    /* cardurile sunt translucide: fantoma primește dedesubt fundalul paginii,
+       ca să nu se vadă prin ea previzualizarea de sub deget */
+    try {
+        var cs = getComputedStyle(st.el), cul = cs.backgroundColor || "transparent", img = cs.backgroundImage;
+        g.style.backgroundImage = (img && img !== "none" ? img + ", " : "") + "linear-gradient(" + cul + ", " + cul + ")";
+        g.style.backgroundColor = "var(--bg)";
+    } catch (e) {}
+    l.setAttribute("data-ias-lupa", "");
+    l.setAttribute("aria-live", "polite");
+    Object.assign(l.style, {
+        position: "fixed", zIndex: "89", pointerEvents: "none", transform: "translate(-50%, -100%)",
+        padding: "8px 14px 9px", borderRadius: "16px", textAlign: "center", whiteSpace: "nowrap",
+        background: "rgba(15, 29, 49, .95)", color: "#fff", border: "2px solid var(--accent)",
+        boxShadow: "0 12px 28px -10px rgba(0,0,0,.55)"
+    });
+    rad.appendChild(g), rad.appendChild(l);
+    st.g = g, st.l = l;
+    try { navigator.vibrate && navigator.vibrate(12) } catch (e) {}
+    document.documentElement.classList.add("ias-trage-activ");
+    window.addEventListener("keydown", iasTrageTasta, !0);
+    c.incepe(st.id);
+    iasTrageMisca();
+    st.raf = requestAnimationFrame(iasTrageDerula)
+}
+
+function iasTrageTinta(st) {
+    var m = st.m, x = st.x, y = st.y + st.sc.scrollTop;
+    var lov = m.ses.find(function (s) { return s.id !== st.id && x >= s.b.l && x <= s.b.r && y >= s.b.t && y <= s.b.b });
+    if (lov) return { fel: "schimb", cu: lov.id };
+    if (m.axa) {
+        var a = m.axa;
+        if (y < a.b.t - 40 || y > a.b.b + 40) return null;
+        var min = a.s + (y - st.dy - a.b.t) / a.px * 60;
+        return { fel: "liber", start: a.pz + Math.round((min - a.pz) / a.pas) * a.pas }
+    }
+    var loc = m.loc.find(function (s) { return y >= s.b.t - 3 && y <= s.b.b + 3 });
+    return loc ? { fel: "liber", start: loc.start } : null
+}
+
+function iasTrageMisca() {
+    var st = iasTrag.st, c = iasTrag.ctx;
+    if (!st || !st.activ || !c) return;
+    st.g.style.transform = "translate(" + (st.x - st.x0) + "px, " + (st.y - st.y0) + "px) scale(1.03)";
+    st.l.style.left = Math.max(90, Math.min(window.innerWidth - 90, st.x)) + "px";
+    st.l.style.top = Math.max(64, st.y - (st.touch ? 70 : 26)) + "px";
+    var t = iasTrageTinta(st),
+        cheie = t ? t.fel + ":" + (t.fel === "schimb" ? t.cu : t.start) : "";
+    if (cheie === st.cheie) return;
+    st.cheie = cheie;
+    st.ev = c.evalueaza(st.id, t);
+    iasTrageLupa(st);
+    c.tinta(st.id, st.ev)
+}
+
+function iasTrageLupa(st) {
+    var l = st.l, ev = st.ev;
+    if (!l) return;
+    var rau = ev && ev.motiv, a = document.createElement("div"), b = document.createElement("div");
+    l.style.borderColor = !ev || ev.acasa ? "rgba(255,255,255,.3)" : rau ? "#e5484d" : "var(--accent)";
+    l.setAttribute("data-ias-lupa", !ev ? "nimic" : ev.acasa ? "acasa" : rau ? "nu" : ev.fel);
+    a.style.cssText = "font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:21px;font-weight:600;line-height:1.15";
+    b.style.cssText = "font-size:12px;line-height:1.3;margin-top:3px;white-space:normal;max-width:230px;opacity:.9" + (rau ? ";color:#ffb4b0" : "");
+    a.textContent = ev ? ev.ora : "\u2014";
+    b.textContent = ev ? ev.eticheta : "Du-o peste o or\u0103 sau peste alt\u0103 \u0219edin\u021B\u0103";
+    l.textContent = "";
+    l.appendChild(a), l.appendChild(b)
+}
+
+/* Lângă marginea de sus sau de jos, pagina se derulează singură. */
+function iasTrageDerula() {
+    var st = iasTrag.st;
+    if (!st || !st.activ) return;
+    var sc = st.sc, sus = 0, jos = window.innerHeight;
+    if (sc !== document.scrollingElement && sc !== document.documentElement) {
+        var b = sc.getBoundingClientRect();
+        sus = Math.max(0, b.top), jos = Math.min(window.innerHeight, b.bottom)
+    }
+    var zs = sus + 90, zj = jos - 150, v = 0;
+    st.y < zs ? v = -Math.ceil((zs - st.y) / 7) : st.y > zj && (v = Math.ceil((st.y - zj) / 7));
+    if (v) {
+        v = Math.max(-14, Math.min(14, v));
+        var inainte = sc.scrollTop;
+        sc.scrollTop = inainte + v;
+        sc.scrollTop !== inainte && (st.cheie = null, iasTrageMisca())
+    }
+    st.raf = requestAnimationFrame(iasTrageDerula)
+}
+
+function iasTrageStinge(st, bun) {
+    cancelAnimationFrame(st.raf), clearTimeout(st.timer);
+    window.removeEventListener("keydown", iasTrageTasta, !0);
+    document.documentElement.classList.remove("ias-trage-activ");
+    st.l && st.l.remove();
+    var g = st.g;
+    if (!g) return;
+    if (bun) g.style.transition = "opacity .14s", g.style.opacity = "0", setTimeout(function () { g.remove() }, 170);
+    else g.style.transition = "transform .24s cubic-bezier(.2,.8,.2,1), opacity .24s", g.style.transform = "translate(0px, 0px) scale(1)", g.style.opacity = ".5", setTimeout(function () { g.remove() }, 260)
+}
+
+/* După tragere, clicul care vine din ridicarea degetului sau a mouse-ului
+   nu mai deschide ședința. */
+function iasTrageFaraClick() {
+    /* Clicul acela vine imediat după ridicare, dacă vine; următoarea apăsare,
+       oricât de repede, e a ta. */
+    var h = function (e) {
+        window.removeEventListener("click", h, !0);
+        e.stopPropagation(), e.preventDefault()
+    };
+    window.addEventListener("click", h, !0);
+    setTimeout(function () { window.removeEventListener("click", h, !0) }, 60)
+}
+
+function iasTrageLasa() {
+    var st = iasTrag.st, c = iasTrag.ctx;
+    if (!st) return;
+    iasTrag.st = null;
+    var ev = st.ev, bun = !!(ev && !ev.motiv && !ev.acasa && ev.harta);
+    iasTrageStinge(st, bun);
+    iasTrageFaraClick();
+    c && c.gata(st.id, bun ? ev : null)
+}
+
+function iasTrageRenunta() {
+    var st = iasTrag.st;
+    if (!st) return;
+    iasTrag.st = null;
+    iasTrageScoateMouse();
+    clearTimeout(st.timer);
+    if (st.activ) iasTrageStinge(st, !1), iasTrageFaraClick(), iasTrag.ctx && iasTrag.ctx.gata(st.id, null)
+}
+
+/* Sfatul „ține apăsat ca s-o muți" stă până la prima mutare. */
+function iasSfatTragereVazut(pune) {
+    try {
+        if (pune) localStorage.setItem("ias:sfat-tragere", "1");
+        return localStorage.getItem("ias:sfat-tragere") === "1"
+    } catch {
+        return !0
+    }
+}
+/* Mouse sau trackpad (cu săgeată), nu deget. */
+function iasMouseFin() {
+    try { return window.matchMedia("(hover: hover) and (pointer: fine)").matches } catch { return !1 }
+}
+
+/* Fereastra mutărilor, în două trepte.
+   1. Înainte de salvare: fiecare elev mutat, cu ora veche, ora nouă și ziua;
+      bifezi cui trimiți mesaj și îl poți schimba. Nimic nu pleacă încă.
+   2. După salvare: mesajele, pe rând. Fiecare pleacă o singură dată — după
+      trimitere rândul se bifează și butonul dispare. Cât n-ai trimis nimic,
+      poți reveni la programul de dinainte, tot dintr-o bucată. */
+function IasMutariFereastra({ stare: n, ma: M, onSchimba: iasSchimba, onInchide: iasInchide, onSalveaza: iasSalveaza, onRevino: iasRevino }) {
+    let E = o.default.createElement,
+        [iasDeschise, iasPuneDeschise] = (0, o.useState)({}),
+        [iasLucru, iasPuneLucru] = (0, o.useState)(!1);
+    (0, o.useEffect)(() => { iasPuneLucru(!1) }, [M && M.etapa, M && M.eroare]);
+    if (!M) return null;
+    let iasConf = M.etapa === "confirma",
+        iasElev = iasId => n.students.find(x => x.id === iasId),
+        iasInterval = (a, d) => `${Se(a)}\u2013${Se(a + d)}`,
+        iasDur = m => or(n.sessions.find(x => x.id === m.id) || {}, n.settings),
+        iasDeTrimis = M.schimbari.filter(m => M.alese[m.id] && !M.trimise[m.id] && iasElev(m.studentId) && iasElev(m.studentId).phone),
+        iasUrm = iasDeTrimis[0] || null,
+        iasNrTrimise = M.schimbari.filter(m => M.trimise[m.id]).length,
+        iasNrAlese = M.schimbari.filter(m => M.alese[m.id] && iasElev(m.studentId) && iasElev(m.studentId).phone).length,
+        /* Linkul rămâne al lui cât îl urmează telefonul; abia apoi se bifează. */
+        iasTrimis = iasId => {
+            let iasNou = { ...M, trimise: { ...M.trimise, [iasId]: !0 } };
+            iasMutariTine(iasNou);
+            setTimeout(() => iasSchimba(iasNou), 0)
+        },
+        iasLink = (m, iasFel, iasEtich, iasStil) => {
+            let el = iasElev(m.studentId), iasText = M.texte[m.id] || "";
+            return E("a", {
+                key: iasFel,
+                href: iasFel === "sms" ? rk(el.phone, iasText) : ak(el.phone, iasText),
+                target: iasFel === "sms" ? void 0 : "_blank",
+                rel: "noopener noreferrer",
+                "data-ias-mutare-trimite": iasFel,
+                onClick: () => iasTrimis(m.id),
+                className: "text-xs font-semibold rounded-xl px-3 py-2 flex items-center justify-center",
+                style: { touchAction: "manipulation", ...iasStil }
+            }, iasEtich)
+        };
+    return E("div", {
+        className: "fixed inset-0 flex items-end sm:items-center justify-center ecran-peste",
+        "data-ias-mutari": M.etapa,
+        style: { zIndex: Wt.notify }
+    }, E("div", {
+        className: "absolute inset-0 bg-slate-900/50 fade-anim",
+        onClick: () => iasConf ? iasInchide() : null
+    }), E("div", {
+        className: "relative bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md fade-anim flex flex-col",
+        style: { maxHeight: "88vh" }
+    }, E("div", { className: "px-5 pt-5 pb-3" },
+        E("h3", { className: "font-semibold text-slate-900" }, iasConf ? "Salvezi mut\u0103rile?" : "Mut\u0103rile sunt salvate"),
+        E("p", { className: "text-xs text-slate-400 mt-0.5" }, iasConf
+            ? [fo(M.data), " \xB7 ", iasCu(M.schimbari.length, "\u0219edin\u021B\u0103 mutat\u0103", "\u0219edin\u021Be mutate"), ". Se salveaz\u0103 toate odat\u0103. Mesajele le trimi\u021Bi dup\u0103, doar celor bifa\u021Bi."]
+            : ["Anun\u021B\u0103-i pe elevi. Fiecare mesaj pleac\u0103 o singur\u0103 dat\u0103", iasNrAlese ? ` \xB7 ${iasNrTrimise} din ${iasNrAlese} trimise` : "", "."])),
+        E("div", { className: "px-5 overflow-y-auto", style: { flex: "1 1 auto" } }, M.schimbari.map(m => {
+            let el = iasElev(m.studentId), iasTel = el && el.phone, iasAles = !!M.alese[m.id], iasGata = !!M.trimise[m.id],
+                iasAv = iasConf ? iasMutareAvertismente(n, M.data, iasConf ? m : { ...m }) : [],
+                iasD = iasDur(m),
+                iasDesc = !!iasDeschise[m.id];
+            return E("div", {
+                key: m.id,
+                "data-ias-mutare": m.id,
+                className: "py-3",
+                style: { borderTop: "1px solid var(--line)" }
+            }, E("div", { className: "flex items-start gap-3" },
+                E("button", {
+                    type: "button",
+                    role: "checkbox",
+                    "aria-checked": iasAles && iasTel ? "true" : "false",
+                    "aria-label": `Anun\u021B\u0103 pe ${el ? el.name : "elev"}`,
+                    disabled: !iasTel || iasGata,
+                    "data-ias-mutare-bifa": m.id,
+                    onClick: () => iasSchimba({ ...M, alese: { ...M.alese, [m.id]: !iasAles } }),
+                    className: "shrink-0 mt-0.5 rounded-md flex items-center justify-center",
+                    style: {
+                        width: 22, height: 22,
+                        border: `2px solid ${iasAles && iasTel ? "var(--accent)" : "var(--line-2)"}`,
+                        background: iasAles && iasTel ? "var(--accent)" : "transparent",
+                        color: "#2a1800", opacity: iasTel ? 1 : .4
+                    }
+                }, iasAles && iasTel ? E("svg", { width: 13, height: 13, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 3.5, strokeLinecap: "round", strokeLinejoin: "round" }, E("path", { d: "M5 12.5l4.5 4.5L19 7.5" })) : null),
+                E("div", { className: "flex-1 min-w-0" },
+                    E("div", { className: "flex items-baseline justify-between gap-2" },
+                        E("span", { className: "font-medium text-slate-900 text-sm truncate" }, el ? el.name : "Elev \u0219ters"),
+                        iasGata ? E("span", { className: "text-xs font-semibold shrink-0", "data-ias-mutare-trimis": "", style: { color: "var(--ok)" } }, "Trimis \u2713")
+                            : !iasTel ? E("span", { className: "text-xs text-slate-400 shrink-0" }, "f\u0103r\u0103 telefon") : null),
+                    E("div", { className: "font-mono-time text-sm mt-0.5 flex items-center gap-2 flex-wrap" },
+                        E("span", { style: { color: "var(--muted-2)", textDecoration: "line-through" } }, iasInterval(m.de, iasD)),
+                        E("span", { "aria-hidden": "true", style: { color: "var(--muted)" } }, "\u2192"),
+                        E("span", { className: "font-semibold", style: { color: "var(--accent-ink)" } }, iasInterval(m.la, iasD))),
+                    E("div", { className: "text-xs text-slate-400 mt-0.5" }, fo(M.data)),
+                    iasAv.length ? E("div", { className: "text-xs mt-1", "data-ias-mutare-avertisment": "", style: { color: "var(--warn, #b45309)" } }, el ? el.name.split(" ").slice(-1)[0] : "", " ", iasAv.join(" \xB7 "), ".") : null,
+                    iasTel && !iasGata ? E("button", {
+                        type: "button",
+                        "data-ias-mutare-mesaj": m.id,
+                        onClick: () => iasPuneDeschise({ ...iasDeschise, [m.id]: !iasDesc }),
+                        className: "text-xs mt-1.5 underline",
+                        style: { color: "var(--muted)" }
+                    }, iasDesc ? "Ascunde mesajul" : "Vezi sau schimb\u0103 mesajul") : null,
+                    iasDesc && iasTel && !iasGata ? E("textarea", {
+                        rows: 6,
+                        value: M.texte[m.id] || "",
+                        "data-ias-mutare-text": m.id,
+                        onChange: ev => iasSchimba({ ...M, texte: { ...M.texte, [m.id]: ev.target.value } }),
+                        className: ie + " mt-2 text-sm",
+                        style: { minHeight: 120 }
+                    }) : null,
+                    !iasConf && iasTel && !iasGata && iasAles ? E("div", { className: "flex gap-2 mt-2" },
+                        iasLink(m, "wa", "WhatsApp", { background: "var(--ok-soft, rgba(16,185,129,.12))", color: "var(--ok)", border: "1px solid var(--ok)" }),
+                        iasLink(m, "sms", "SMS", { border: "1px solid var(--line-2)", color: "var(--text-2)" })) : null,
+                    !iasConf && iasTel && !iasGata && !iasAles ? E("button", {
+                        type: "button",
+                        onClick: () => iasSchimba({ ...M, alese: { ...M.alese, [m.id]: !0 } }),
+                        className: "text-xs mt-1.5 underline",
+                        style: { color: "var(--muted)" }
+                    }, "Nebifat \u2014 anun\u021B\u0103-l totu\u0219i") : null)))
+        })),
+        E("div", { className: "px-5 pt-3", style: { paddingBottom: "calc(18px + env(safe-area-inset-bottom, 0px))", borderTop: "1px solid var(--line)" } },
+            M.eroare ? E("div", { className: "text-xs mb-2.5", "data-ias-mutari-eroare": "", style: { color: "#d0342c" } }, M.eroare) : null,
+            iasConf ? E("div", { className: "flex gap-2" },
+                E("button", {
+                    type: "button", onClick: iasInchide,
+                    className: "flex-1 py-3 rounded-xl text-sm font-medium",
+                    style: { border: "1px solid var(--line-2)", color: "var(--text-2)" }
+                }, "\xCEnapoi"),
+                E("button", {
+                    type: "button", disabled: iasLucru, "data-ias-mutari-salveaza": "",
+                    onClick: () => { iasPuneLucru(!0), iasSalveaza() },
+                    className: "flex-[2] py-3 rounded-xl text-sm font-semibold",
+                    style: { background: "var(--accent)", color: "#2a1800", opacity: iasLucru ? .6 : 1 }
+                }, "Salveaz\u0103 mut\u0103rile"))
+            : E("div", { className: "flex flex-col gap-2" },
+                iasUrm ? E("a", {
+                    href: ak(iasElev(iasUrm.studentId).phone, M.texte[iasUrm.id] || ""),
+                    target: "_blank", rel: "noopener noreferrer",
+                    "data-ias-mutari-urmatorul": iasUrm.id,
+                    onClick: () => iasTrimis(iasUrm.id),
+                    className: "w-full py-3 rounded-xl text-sm font-semibold flex items-center justify-center gap-2",
+                    style: { background: "var(--accent)", color: "#2a1800", touchAction: "manipulation" }
+                }, `Trimite pe WhatsApp lui ${iasElev(iasUrm.studentId).name.split(" ").slice(-1)[0]}`, iasNrAlese > 1 ? E("span", { className: "font-mono-time", style: { opacity: .7 } }, `${iasNrTrimise + 1} din ${iasNrAlese}`) : null) : null,
+                E("div", { className: "flex gap-2" },
+                    !iasNrTrimise ? E("button", {
+                        type: "button", disabled: iasLucru, "data-ias-mutari-revino": "",
+                        onClick: () => { iasPuneLucru(!0), iasRevino() },
+                        className: "flex-1 py-3 rounded-xl text-xs font-medium",
+                        style: { border: "1px solid var(--line-2)", color: "var(--text-2)" }
+                    }, "Revino la programul de dinainte") : null,
+                    E("button", {
+                        type: "button", onClick: iasInchide, "data-ias-mutari-inchide": "",
+                        className: "flex-1 py-3 rounded-xl text-sm font-medium",
+                        style: iasUrm ? { border: "1px solid var(--line-2)", color: "var(--text-2)" } : { background: "var(--accent)", color: "#2a1800", fontWeight: 600 }
+                    }, iasUrm ? `\xCEnchide \xB7 ${iasCu(iasDeTrimis.length, "mesaj netrimis", "mesaje netrimise")}` : "Gata"))))))
+}
+
 function Hk({
     data: n,
     onOpenSession: e,
     onUpdateSettings: t,
-    onRecordExam: a
+    onRecordExam: a,
+    onMutari: iasOnMutari
 }) {
     (0, o.useEffect)(() => {
         /* Venit din anunțul „mâine e examen": formularul de interval
@@ -7922,6 +8571,18 @@ function Hk({
         iasCe === "ocupat" && iasCereOcupat(!0)
     }, []);
     let [iasVedere, iasPuneVedere] = (0, o.useState)(iasVedereZiCitita);
+    /* Mutarea prin tragere: ciorna stă în afara calendarului (rămâne și dacă
+       treci prin altă filă); aici doar se redesenează. Plus ce se trage acum. */
+    let [iasCiornaV, iasPuneCiornaV] = (0, o.useState)(0),
+        [iasTr, iasPuneTr] = (0, o.useState)(null),
+        [iasOprit, iasPuneOprit] = (0, o.useState)(0),
+        [iasSalvMotiv, iasPuneSalvMotiv] = (0, o.useState)("");
+    (0, o.useEffect)(() => {
+        if (!iasOprit) return;
+        let iasT0 = setTimeout(() => iasPuneOprit(0), 3500);
+        return () => clearTimeout(iasT0)
+    }, [iasOprit]);
+    (0, o.useEffect)(() => () => iasTrageRenunta(), []);
     let         /* Săptămâna privită și ziua aleasă sunt două lucruri deosebite.
            Comutatorul de săptămână schimbă doar banda de sus; ziua rămâne cea
            aleasă de tine, până când atingi tu alta. Altfel se putea întâmpla ce
@@ -7956,7 +8617,7 @@ function Hk({
         blocks: (n.settings.blocks || []).filter(O => O.id !== A)
     }), v = Ue(iasSapt), w = Array.from({
         length: 7
-    }, (A, O) => ft(pn(v, O))), x = n.sessions.filter(A => A.date === r && A.status !== "cancelled"), h = Fa(n.settings), y = kw(n.settings), _ = y >= 30 ? y : 60, b = (() => {
+    }, (A, O) => ft(pn(v, O))), x = iasCuHarta(n.sessions.filter(A => A.date === r && A.status !== "cancelled"), r, iasCiornaHarta(r)), h = Fa(n.settings), y = kw(n.settings), _ = y >= 30 ? y : 60, b = (() => {
         let A = [];
         let iasPz = iasProgramZi(n.settings, r);
         for (let O = iasPz.startMin; O + h <= iasPz.endMin; O += _) A.push(O);
@@ -7972,8 +8633,102 @@ function Hk({
            fiecare elev chiar poate, câte cel mult doi la aceeași oră. */
         iasSugZi = (0, o.useMemo)(() => $ && E.length && b.length
             ? iasSugestiiZi(n.settings, r, E, iasGoluriZi(n.settings, r, x, c, G), h, _, n.sessions) : {}, [n, r, E, G]);
+    let iasHartaZi = iasCiornaHarta(r),
+        iasMutariZi = iasMutariFacute(n, r, iasHartaZi),
+        iasMutatDe = {},
+        iasAltaZi = iasCiornaMutari.pasi.length && iasCiornaMutari.data !== r
+            && iasMutariFacute(n, iasCiornaMutari.data, iasCiornaHarta(iasCiornaMutari.data)).length ? iasCiornaMutari.data : null,
+        iasCiornaActiva = iasMutariZi.length > 0 || !!iasAltaZi,
+        iasEvT = iasTr && iasTr.ev,
+        iasBunT = !!(iasEvT && !iasEvT.motiv && !iasEvT.acasa && iasEvT.harta),
+        /* În timp ce tragi pe axă, cealaltă ședință a schimbului trece deja pe
+           locul celei trase: vezi ziua cum ar arăta. */
+        iasPreviz = iasBunT ? iasCuHarta(n.sessions.filter(A => A.date === r && A.status !== "cancelled"), r, iasEvT.harta) : null,
+        iasSugAfis = iasCiornaActiva || iasTr ? {} : iasSugZi,
+        iasPoateTrage = x.some(A => iasSeMuta(A)),
+        iasSfat = !iasCiornaActiva && iasPoateTrage && !iasSfatTragereVazut(),
+        iasOpritAcum = iasOprit > 0;
+    iasMutariZi.forEach(m => { iasMutatDe[m.id] = m.de });
+    /* Cât ai mutări nesalvate, nu se deschide nimic altceva: ori le salvezi,
+       ori renunți. Altfel o ședință s-ar putea salva cu ora din ciornă. */
+    let iasDeschide = e;
+    e = (...iasA) => iasCiornaActiva ? iasPuneOprit(Date.now()) : iasDeschide(...iasA);
+    let iasCiornaReface = () => { iasPuneSalvMotiv(""), iasPuneCiornaV(v => v + 1) },
+        iasCiornaInapoi = () => {
+            iasCiornaMutari.pasi.pop();
+            iasMutariFacute(n, iasCiornaMutari.data, iasCiornaHarta(iasCiornaMutari.data)).length || (iasCiornaMutari = { data: null, pasi: [] });
+            iasCiornaReface()
+        },
+        iasCiornaRenunta = () => { iasCiornaMutari = { data: null, pasi: [] }, iasCiornaReface() },
+        iasCiornaSalveaza = () => iasOnMutari && iasOnMutari(r, iasMutariZi, iasRez => {
+            iasRez && iasRez.ok ? (iasCiornaMutari = { data: null, pasi: [] }, iasCiornaReface()) : iasRez && iasRez.motiv && (iasPuneSalvMotiv(iasRez.motiv), iasPuneCiornaV(v => v + 1))
+        });
+    iasTrag.ctx = {
+        poate: iasId => !iasAltaZi && iasSeMuta(x.find(A => A.id === iasId)),
+        evalueaza: (iasId, iasT) => {
+            if (!iasT) return null;
+            let A = x.find(O => O.id === iasId), iasD = A ? or(A, n.settings) : h,
+                R = iasMutareIncearca(n, r, iasHartaZi, iasId, iasT),
+                iasSt = iasT.fel === "schimb" ? (R.cu ? R.cu.startMin : null) : iasT.start;
+            return {
+                fel: iasT.fel, cu: iasT.cu, start: iasT.start, harta: R.harta, motiv: R.motiv, acasa: R.acasa,
+                ora: iasSt != null ? `${Se(iasSt)} \u2013 ${Se(iasSt + iasD)}` : "\u2014",
+                eticheta: R.acasa ? "R\u0103m\xE2ne unde era"
+                    : R.motiv ? R.motiv
+                    : iasT.fel === "schimb" ? `Schimb\u0103 cu ${k(R.cu.studentId)}, care trece la ${Se(A.startMin)}`
+                    : "Or\u0103 liber\u0103 \u2014 se mut\u0103 doar ea"
+            }
+        },
+        incepe: iasId => iasPuneTr({ id: iasId, ev: null }),
+        tinta: (iasId, iasEv) => iasPuneTr({ id: iasId, ev: iasEv }),
+        gata: (iasId, iasEv) => {
+            iasPuneTr(null);
+            if (!iasEv) return;
+            iasCiornaMutari.data !== r && (iasCiornaMutari = { data: r, pasi: [] });
+            Object.keys(iasEv.harta).length ? iasCiornaMutari.pasi.push(iasEv.harta) : iasCiornaMutari = { data: null, pasi: [] };
+            iasSfatTragereVazut(!0);
+            iasCiornaReface()
+        }
+    };
+    /* Rândurile din listă: cel tras pălește, ținta se mărește sub deget. */
+    let iasStilTintaLoc = iasA => iasEvT && iasEvT.fel === "liber" && iasEvT.start === iasA && !iasEvT.acasa ? {
+            transform: "scale(1.035)", position: "relative", zIndex: 3, borderStyle: "solid",
+            borderColor: iasEvT.motiv ? "#e5484d" : "var(--accent)",
+            background: iasEvT.motiv ? "color-mix(in srgb, #e5484d 10%, transparent)" : "var(--accent-soft)",
+            boxShadow: `0 0 0 3px color-mix(in srgb, ${iasEvT.motiv ? "#e5484d" : "var(--accent)"} 25%, transparent), 0 10px 22px -12px rgba(0,0,0,.4)`,
+            color: iasEvT.motiv ? "#d0342c" : "var(--accent-ink)"
+        } : null,
+        iasStilSes = (Y, iasBaza) => {
+            let iasTras = iasTr && iasTr.id === Y.id,
+                iasPart = iasEvT && iasEvT.fel === "schimb" && iasEvT.cu === Y.id,
+                iasM = iasMutatDe[Y.id] != null && !iasTr;
+            return {
+                ...(iasBaza || {}),
+                transition: "top .26s cubic-bezier(.2,.8,.2,1), transform .18s, box-shadow .18s, opacity .18s",
+                ...(iasTras && !iasPreviz ? { opacity: .35, borderStyle: "dashed" } : {}),
+                ...(iasTras && iasPreviz ? {
+                    borderStyle: "dashed", borderColor: "var(--accent)", transform: "scale(1.02)", zIndex: 3,
+                    boxShadow: "0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent), 0 0 22px -6px var(--accent)"
+                } : {}),
+                ...(iasPart ? {
+                    transform: "scale(1.035)", position: iasBaza && iasBaza.position || "relative", zIndex: 3,
+                    borderColor: iasEvT.motiv ? "#e5484d" : "var(--accent)",
+                    boxShadow: `0 0 0 3px color-mix(in srgb, ${iasEvT.motiv ? "#e5484d" : "var(--accent)"} 28%, transparent), 0 10px 22px -12px rgba(0,0,0,.4)`
+                } : {}),
+                ...(iasM ? { boxShadow: "0 0 0 2px var(--accent)", borderColor: "var(--accent)" } : {})
+            }
+        },
+        iasEra = Y => iasMutatDe[Y.id] != null && !iasTr ? o.default.createElement("span", {
+            "data-ias-era": Se(iasMutatDe[Y.id]),
+            className: "ml-1.5 shrink-0 font-sans",
+            style: { color: "var(--accent-ink)" }
+        }, "\xB7 era ", Se(iasMutatDe[Y.id])) : iasEvT && iasEvT.fel === "schimb" && iasEvT.cu === Y.id && !iasEvT.motiv ? o.default.createElement("span", {
+            className: "ml-1.5 shrink-0 font-sans font-semibold",
+            style: { color: "var(--accent-ink)" }
+        }, "\u2194 trece la ", Se((x.find(O => O.id === iasTr.id) || {}).startMin)) : null;
     return o.default.createElement("div", {
-        className: "pb-4"
+        className: "pb-4",
+        "data-ias-zi-tragere": ""
     }, o.default.createElement("div", {
         className: "flex items-center justify-between px-4 pt-4 pb-3"
     }, o.default.createElement("button", {
@@ -8460,7 +9215,11 @@ function Hk({
     })(), o.default.createElement("div", {
         /* Lista sau axa: același lucru, văzut altfel. Lista e cea de până acum. */
         className: "px-4 mb-2 flex items-center justify-end gap-2"
-    }, o.default.createElement("span", {
+    }, iasSfat ? o.default.createElement("span", {
+        "data-ias-sfat-tragere": "",
+        className: "text-xs mr-auto min-w-0 truncate",
+        style: { color: "var(--muted-2)" }
+    }, iasMouseFin() ? "Trage o \u0219edin\u021B\u0103 ca s-o mu\u021Bi" : "\u021Aine ap\u0103sat pe o \u0219edin\u021B\u0103 ca s-o mu\u021Bi") : null, o.default.createElement("span", {
         className: "text-xs text-slate-400"
     }, "Ziua:"), o.default.createElement("div", {
         role: "group",
@@ -8485,7 +9244,7 @@ function Hk({
         let E2 = o.default.createElement,
             PX = 56,
             iasDur = Y => or(Y, n.settings),
-            iasSes = x.slice().sort((Y, J) => Y.startMin - J.startMin),
+            iasSes = (iasPreviz || x).slice().sort((Y, J) => Y.startMin - J.startMin),
             iasPz = iasProgramZi(n.settings, r),
             iasLucru = b.length > 0,
             iasS = Math.min(iasLucru ? iasPz.startMin : 1440, ...iasSes.map(Y => Y.startMin)),
@@ -8526,6 +9285,11 @@ function Hk({
             "data-ias-axa": ""
         }, E2("div", {
             className: "relative",
+            /* scara axei, pentru tragere: de unde începe, cât e o oră, pasul */
+            "data-ias-axa-scara": iasS,
+            "data-ias-axa-px": PX,
+            "data-ias-axa-program": iasPz.startMin,
+            "data-ias-axa-pas": _,
             style: { height: iasY(iasE) + 8 }
         },
             /* orele */
@@ -8574,7 +9338,7 @@ function Hk({
                     /* Rândurile de sugestii ale golului, fiecare la înălțimea
                        orei lui: sub titlu, iar dacă două ore sunt prea
                        apropiate, al doilea rând coboară cât să nu se calce. */
-                    iasRanduri = Object.keys(iasSugZi).map(Number).filter(t => t >= q && t + h <= w).sort((t, u) => t - u),
+                    iasRanduri = Object.keys(iasSugAfis).map(Number).filter(t => t >= q && t + h <= w).sort((t, u) => t - u),
                     iasJos = 26,
                     iasPoz = iasRanduri.map(t => {
                         let sus = Math.max(iasJos, iasY(t) - iasY(q) + 2);
@@ -8612,7 +9376,7 @@ function Hk({
                     }, E2("span", {
                         className: "font-mono-time text-xs shrink-0",
                         style: { color: "var(--accent-ink)", minWidth: 38 }
-                    }, Se(t)), iasSugZi[t].map(Y => E2("button", {
+                    }, Se(t)), iasSugAfis[t].map(Y => E2("button", {
                         key: Y.id,
                         type: "button",
                         "aria-label": `Adaugă ${Y.name} la ${Se(t)}`,
@@ -8721,14 +9485,16 @@ function Hk({
                     key: Y.id,
                     type: "button",
                     "data-ias-sedinta-axa": Y.id,
+                    ref: iasTrageRef,
                     onClick: () => e("edit", Y),
                     className: "absolute flex items-stretch bg-white rounded-xl border overflow-hidden text-left active:bg-slate-50 ias-fara-meniu" + (iasPesteBlocaj ? " ias-peste-blocaj" : ""),
-                    style: {
+                    style: iasStilSes(Y, {
+                        position: "absolute",
                         top: iasY(Y.startMin) + 1, height: Math.max(28, iasH),
                         left: `calc(${iasStanga}px + (100% - ${iasStanga}px) * ${iasL.c} / ${iasL.n})`,
                         width: `calc((100% - ${iasStanga}px) / ${iasL.n} - ${iasLat ? 0 : 3}px)`,
                         borderColor: O ? "var(--violet)" : void 0, zIndex: 2
-                    }
+                    })
                 }, E2("div", {
                     className: `w-1.5 shrink-0 ${O ? "" : z}`,
                     style: O ? { background: "var(--violet)" } : void 0
@@ -8737,7 +9503,7 @@ function Hk({
                     style: { paddingTop: 4, paddingBottom: 4 }
                 }, E2("div", {
                     className: "text-xs text-slate-400 flex items-baseline min-w-0"
-                }, E2("span", { className: "font-mono-time shrink-0" }, Se(Y.startMin), " – ", Se(Y.startMin + iasD)),
+                }, E2("span", { className: "font-mono-time shrink-0" }, Se(Y.startMin), " – ", Se(Y.startMin + iasD)), iasEra(Y),
                     iasN && !iasNRand ? E2("span", { "data-ias-notita-axa": "", className: "truncate min-w-0", style: { ...iasNStil, marginLeft: 6 } }, "\xB7 ", iasN.text) : null), E2("div", {
                     className: "font-medium text-slate-900 text-sm truncate"
                 }, k(Y.studentId), E2(Lf, {
@@ -8755,6 +9521,17 @@ function Hk({
                     className: "flex items-center shrink-0 pr-2"
                 }, iasLat && iasH >= 54 ? E2(I0, { status: Y.status }) : E2(IasSemn, { fel: Y.status, size: 20 })))
             }),
+            /* locul liber dar nepermis peste care ții ședința: roșu, cu motivul */
+            iasEvT && iasEvT.fel === "liber" && iasEvT.motiv && iasEvT.start >= iasS && iasEvT.start < iasE ? E2("div", {
+                "data-ias-axa-tinta-rea": "",
+                "aria-hidden": "true",
+                className: "absolute rounded-xl pointer-events-none",
+                style: {
+                    ...iasPeAxa, top: iasY(iasEvT.start) + 1,
+                    height: Math.max(28, iasY(iasEvT.start + or(x.find(O => O.id === iasTr.id) || {}, n.settings)) - iasY(iasEvT.start) - 3),
+                    border: "2px dashed #e5484d", background: "color-mix(in srgb, #e5484d 9%, transparent)", zIndex: 4
+                }
+            }) : null,
             /* acum */
             r === Be() && iasAcum >= iasS && iasAcum <= iasE ? E2("div", {
                 "data-ias-axa-acum": "",
@@ -8791,12 +9568,14 @@ function Hk({
             return o.default.createElement("button", {
                 key: Y.id,
                 onClick: () => e("edit", Y),
+                "data-ias-sedinta-lista": Y.id,
+                ref: iasTrageRef,
                 /* Fără asta, ținutul apăsat ridică meniul browserului („Back,
                    Reload, Share…") peste fereastra noastră. */
                 className: "w-full flex items-stretch bg-white rounded-xl border overflow-hidden text-left active:bg-slate-50 ias-fara-meniu" + (iasPesteBlocaj ? " ias-peste-blocaj" : ""),
-                style: O ? {
+                style: iasStilSes(Y, O ? {
                     borderColor: "var(--violet)"
-                } : void 0
+                } : null)
             }, o.default.createElement("div", {
                 className: `w-1.5 ${O?"":z}`,
                 style: O ? {
@@ -8807,8 +9586,8 @@ function Hk({
             }, o.default.createElement("div", {
                 className: "min-w-0"
             }, o.default.createElement("div", {
-                className: "font-mono-time text-xs text-slate-400"
-            }, Se(Y.startMin), " \u2013 ", Se(Y.startMin + or(Y, n.settings))), o.default.createElement("div", {
+                className: "font-mono-time text-xs text-slate-400 flex items-baseline"
+            }, Se(Y.startMin), " \u2013 ", Se(Y.startMin + or(Y, n.settings)), iasEra(Y)), o.default.createElement("div", {
                 className: "font-medium text-slate-900 text-sm mt-0.5 truncate"
             }, k(Y.studentId), o.default.createElement(Lf, {
                 student: n.students.find(iasE => iasE.id === Y.studentId),
@@ -8874,8 +9653,9 @@ function Hk({
             return o.default.createElement("div", {
                 key: A,
                 "data-ias-rand": iasCuExamen ? "examen-indisponibil" : "indisponibil",
+                "data-ias-loc-lista": A,
                 className: "w-full flex items-center gap-3 px-3.5 py-2 rounded-xl border border-dashed",
-                style: iasCuExamen ? {
+                style: iasStilTintaLoc(A) || (iasCuExamen ? {
                     borderColor: "var(--violet)",
                     color: "var(--violet)",
                     backgroundImage: "repeating-linear-gradient(135deg, var(--track) 0 7px, transparent 7px 14px), repeating-linear-gradient(45deg, color-mix(in srgb, var(--violet) 20%, transparent) 0 7px, transparent 7px 14px)"
@@ -8883,10 +9663,12 @@ function Hk({
                     borderColor: "var(--line-2)",
                     color: "var(--muted)",
                     backgroundImage: "repeating-linear-gradient(135deg, var(--track) 0 7px, transparent 7px 14px)"
-                }
+                })
             }, o.default.createElement("span", {
                 className: "font-mono-time text-xs w-12 text-left shrink-0"
-            }, Se(A)), o.default.createElement("span", {
+            }, Se(A)), iasStilTintaLoc(A) ? o.default.createElement("span", {
+                className: "text-xs truncate font-medium", "data-ias-tinta-text": ""
+            }, iasEvT.eticheta) : o.default.createElement("span", {
                 className: "text-xs truncate"
             }, O ? "Examen \xB7 indisponibil"
                 : iasTeoAici.length ? `Teoretic \xB7 ${iasTeoAici.map(Y => Y.name.split(" ")[0]).join(", ")} \xB7 indisponibil`
@@ -8894,12 +9676,13 @@ function Hk({
         }
         if (O) return o.default.createElement("button", {
             key: A,
+            "data-ias-loc-lista": A,
             onClick: () => e("create", {
                 date: r,
                 startMin: A
             }),
             className: "w-full flex items-center gap-3 px-3.5 py-2 rounded-xl border border-dashed",
-            style: {
+            style: iasStilTintaLoc(A) || {
                 borderColor: "var(--violet)",
                 color: "var(--violet)",
                 backgroundImage: "repeating-linear-gradient(135deg, var(--track) 0 7px, transparent 7px 14px)"
@@ -8908,7 +9691,7 @@ function Hk({
             className: "font-mono-time text-xs w-12 text-left shrink-0"
         }, Se(A)), o.default.createElement("span", {
             className: "text-xs truncate"
-        }, "Examen"), o.default.createElement(cn, {
+        }, iasStilTintaLoc(A) ? iasEvT.eticheta : "Examen"), o.default.createElement(cn, {
             size: 14,
             className: "ml-auto shrink-0"
         }));
@@ -8919,29 +9702,30 @@ function Hk({
         return B = A, o.default.createElement("div", {
             key: A
         }, o.default.createElement("button", {
+            "data-ias-loc-lista": A,
             onClick: () => y >= 30 ? e("create", {
                 date: r,
                 startMin: A
             }) : p(A),
             className: "w-full flex items-center gap-3 px-3.5 py-2 rounded-xl border border-dashed border-slate-300 text-slate-400 active:border-amber-300 active:text-amber-600",
-            style: iasTeoAici.length ? {
+            style: iasStilTintaLoc(A) || (iasTeoAici.length ? {
                 borderColor: "var(--violet)",
                 background: "color-mix(in srgb, var(--violet) 7%, transparent)"
-            } : void 0
+            } : { transition: "transform .16s, box-shadow .16s" })
         }, o.default.createElement("span", {
             className: "font-mono-time text-xs w-12 text-left"
         }, Se(A)), o.default.createElement("span", {
-            className: "text-xs"
-        }, iasTeoAici.length
+            className: "text-xs", "data-ias-tinta-text": iasStilTintaLoc(A) ? "" : void 0
+        }, iasStilTintaLoc(A) ? (iasEvT.motiv ? iasEvT.motiv : `Aici: ${iasEvT.ora}`) : iasTeoAici.length
             ? `Teoretic \xB7 ${iasTeoAici.map(Y => Y.name.split(" ")[0]).join(", ")}`
             : "Liber"), o.default.createElement(cn, {
             size: 14,
             className: "ml-auto"
-        })), (iasSugZi[A] || []).length > 0 && o.default.createElement("div", {
+        })), (iasSugAfis[A] || []).length > 0 && o.default.createElement("div", {
             className: "flex flex-wrap items-center gap-1.5 pl-4 mt-1"
         }, o.default.createElement("span", {
             className: "text-xs text-slate-400"
-        }, K ? "Umple golul:" : "Adaug\u0103 rapid:"), iasSugZi[A].map(Y => o.default.createElement("button", {
+        }, K ? "Umple golul:" : "Adaug\u0103 rapid:"), iasSugAfis[A].map(Y => o.default.createElement("button", {
             key: Y.id,
             onClick: () => e("create", {
                 date: r,
@@ -8969,14 +9753,62 @@ function Hk({
                 startMin: A
             })
         }
-    }), o.default.createElement("button", {
+    }), iasCiornaActiva ? null : o.default.createElement("button", {
         onClick: () => e("create", {
             date: r
         }),
         className: "fixed bottom-20 right-4 w-14 h-14 rounded-full bg-amber-500 text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform"
     }, o.default.createElement(cn, {
         size: 26
-    })))
+    })),
+    /* Bara mutărilor nesalvate: câte sunt, un pas înapoi, renunță, salvează. */
+    iasCiornaActiva ? o.default.createElement("div", {
+        className: "fixed left-0 right-0 flex justify-center px-3",
+        style: { bottom: "calc(78px + env(safe-area-inset-bottom, 0px))", zIndex: Wt.nav + 1, pointerEvents: "none" }
+    }, o.default.createElement("div", {
+        "data-ias-bara-mutari": iasAltaZi ? "alta-zi" : iasMutariZi.length,
+        role: "region",
+        "aria-label": "Mut\u0103ri nesalvate",
+        className: "w-full rounded-2xl pl-4 pr-2 py-2 flex items-center gap-1.5 fade-anim",
+        style: {
+            maxWidth: 560, pointerEvents: "auto",
+            background: "rgba(15, 29, 49, .96)", color: "#fff",
+            boxShadow: "0 16px 36px -14px rgba(0,0,0,.6)", border: "1px solid rgba(255,255,255,.08)"
+        }
+    }, iasAltaZi ? [
+        o.default.createElement("div", { key: "t", className: "flex-1 min-w-0 text-xs leading-snug py-1" },
+            "Ai mut\u0103ri nesalvate pe ", o.default.createElement("b", null, fo(iasAltaZi)), "."),
+        o.default.createElement("button", {
+            key: "v", type: "button",
+            onClick: () => { i(iasAltaZi), iasPuneSapt(ft(Gi(Ue(iasAltaZi)))) },
+            className: "px-3 py-2 rounded-xl text-xs font-semibold", style: { background: "var(--accent)", color: "#2a1800" }
+        }, "Vezi-le"),
+        o.default.createElement("button", {
+            key: "r", type: "button", onClick: iasCiornaRenunta,
+            className: "px-3 py-2 rounded-xl text-xs font-medium", style: { color: "rgba(255,255,255,.8)" }
+        }, "Renun\u021B\u0103")
+    ] : [
+        o.default.createElement("div", { key: "t", className: "flex-1 min-w-0 py-0.5" },
+            o.default.createElement("div", { className: "text-sm font-semibold leading-tight" }, iasCu(iasMutariZi.length, "\u0219edin\u021B\u0103 mutat\u0103", "\u0219edin\u021Be mutate")),
+            o.default.createElement("div", {
+                className: "text-xs leading-tight mt-0.5 truncate", "data-ias-bara-text": "",
+                style: { color: iasSalvMotiv ? "#ffb4b0" : iasOpritAcum ? "var(--accent)" : "rgba(255,255,255,.65)" }
+            }, iasSalvMotiv || (iasOpritAcum ? "Salveaz\u0103 sau renun\u021B\u0103 \xEEnainte de altceva." : "Nesalvate \xEEnc\u0103 \xB7 elevii nu \u0219tiu nimic"))),
+        o.default.createElement("button", {
+            key: "u", type: "button", "aria-label": "\xCEnapoi un pas", title: "\xCEnapoi un pas", "data-ias-bara-inapoi": "",
+            onClick: iasCiornaInapoi,
+            className: "w-10 h-10 rounded-xl flex items-center justify-center shrink-0", style: { color: "#fff", background: "rgba(255,255,255,.08)" }
+        }, o.default.createElement("svg", { width: 18, height: 18, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.2, strokeLinecap: "round", strokeLinejoin: "round" },
+            o.default.createElement("path", { d: "M9 14L4 9l5-5" }), o.default.createElement("path", { d: "M4 9h10.5a5.5 5.5 0 0 1 0 11H11" }))),
+        o.default.createElement("button", {
+            key: "r", type: "button", onClick: iasCiornaRenunta, "data-ias-bara-renunta": "",
+            className: "px-2.5 h-10 rounded-xl text-xs font-medium shrink-0", style: { color: "rgba(255,255,255,.8)" }
+        }, "Renun\u021B\u0103"),
+        o.default.createElement("button", {
+            key: "s", type: "button", onClick: iasCiornaSalveaza, "data-ias-bara-salveaza": "",
+            className: "px-3.5 h-10 rounded-xl text-sm font-semibold shrink-0", style: { background: "var(--accent)", color: "#2a1800" }
+        }, "Salveaz\u0103")
+    ])) : null)
 }
 
 function Uk({
@@ -9148,6 +9980,11 @@ function Rk({
         })(),
         ce = a.sessions.filter(L => L.date === m && L.status !== "cancelled" && L.id !== de && !L.otherInstructor),
         ze = L => ce.some(T => bu(L, ye, T.startMin, or(T, a.settings))),
+        /* Intervalele marcate indisponibile (și pauzele) din ziua aleasă: în
+           grilă se văd hașurate, ca în calendar. Se pot alege — la salvare te
+           întreabă o dată —, dar nu mai par libere. */
+        iasBlZi = b0(a.settings, m),
+        iasIndisp = L => bf(iasBlZi, L, ye),
         re = J ? J.length : 0,
         se = J && q ? J.findIndex(L => L.id === q.id) : -1,
         fe = L => {
@@ -9331,22 +10168,38 @@ function Rk({
         o.default.createElement("div", {
             style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(48px, 1fr))", gap: 5 }
         }, Ne.map(L => {
-            let T = !E && L !== v && ze(L), ales = L === v;
+            let T = !E && L !== v && ze(L), ales = L === v,
+                iasI = !E && !T && iasIndisp(L);
             return o.default.createElement("button", {
                 key: L, type: "button", disabled: T,
                 onClick: () => w(L),
                 "data-ias-ales": ales ? "" : void 0,
+                "data-ias-ora-indisponibila": iasI ? "" : void 0,
+                "aria-label": iasI ? `${Se(L)}, marcat indisponibil` : void 0,
                 className: "font-mono-time",
                 style: {
                     padding: "9px 2px", borderRadius: 11, fontSize: 12.5, minHeight: 38,
                     background: ales ? "var(--invert)" : T ? "var(--surface-2)" : "var(--surface)",
-                    color: ales ? "#fff" : T ? "var(--muted-2)" : "var(--text)",
-                    border: `1px solid ${ales ? "var(--invert)" : "var(--line)"}`,
+                    backgroundImage: iasI && !ales ? "repeating-linear-gradient(135deg, var(--track) 0 6px, transparent 6px 12px)" : "none",
+                    color: ales ? "#fff" : T || iasI ? "var(--muted-2)" : "var(--text)",
+                    border: `1px ${iasI && !ales ? "dashed" : "solid"} ${ales ? "var(--invert)" : iasI ? "var(--line-2)" : "var(--line)"}`,
                     textDecoration: T ? "line-through" : "none",
                     opacity: T ? .55 : 1
                 }
             }, Se(L))
-        }))),
+        })),
+        /* Ora aleasă cade peste un interval marcat indisponibil: se spune pe
+           loc, nu abia la salvare. */
+        (() => {
+            let iasB = !E && v != null && iasIndisp(v);
+            return iasB ? o.default.createElement("div", {
+                "data-ias-ora-aleasa-indisponibila": "",
+                className: "flex items-start gap-2 text-xs mt-2.5 px-3 py-2 rounded-xl",
+                style: { color: "var(--muted)", border: "1px dashed var(--line-2)", backgroundImage: "repeating-linear-gradient(135deg, var(--track) 0 6px, transparent 6px 12px)" }
+            }, o.default.createElement("span", null, "Intervalul ales trece peste ", o.default.createElement("span", { className: "font-mono-time" },
+                `${Se(Math.max(iasB.start, 0))}\u2013${Se(Math.min(iasB.end, 1440))}`), iasB.pauza ? `, pauza ta (${iasB.note})` : ", marcat indisponibil",
+                !iasB.pauza && (iasB.note || iasB.reason) ? ` (${iasB.note || iasB.reason})` : "", ". La salvare te mai \xEEntreb o dat\u0103.")) : null
+        })()),
     o.default.createElement("div", {
         className: "rounded-2xl px-3.5 pt-3.5 pb-1 mb-3",
         "data-ias-grup-sedinta": "unde",
@@ -15865,6 +16718,28 @@ function sS(n, e) {
     return 0
 }
 var u3 = [{
+    v: "v2.69.9.8",
+    titlu: "Mută ședințele trăgându-le",
+    puncte: [
+        "În calendarul zilei, pe Axă și în Listă, o ședință se mută trăgând-o: pe telefon și tabletă ții apăsat puțin pe ea, apoi o duci; cu mouse-ul sau trackpadul o apuci și o tragi. O atingere scurtă sau un click o deschid ca până acum, iar o glisare rapidă derulează pagina.",
+        "Lăsată peste altă ședință, cele două își schimbă orele între ele; restul zilei rămâne pe loc. Lăsată pe o oră liberă, se mută doar ea, iar golul rămas rămâne gol.",
+        "Cât tragi: deasupra degetului stă o lupă cu ora locului de sub el (degetul acoperă rândul, lupa ți-l arată mare), locul țintă se mărește și se luminează, iar pe Axă ședința cu care faci schimb trece deja pe locul celei trase. Unde nu se poate — peste un interval indisponibil, o pauză, un examen practic, în afara programului, pe o oră trecută — lupa se face roșie și spune de ce, iar la lăsare ședința se întoarce la locul ei. Lângă marginea de sus sau de jos, pagina se derulează singură.",
+        "Mutările stau întâi într-o ciornă: le vezi în calendar („· era 09:00”), iar jos o bară arată câte sunt, cu „Înapoi un pas”, „Renunță” și „Salvează”. Cât ai mutări nesalvate nu se deschide nimic altceva, ca să nu se amestece cu programul salvat.",
+        "La „Salvează”, o fereastră arată fiecare elev mutat: ora veche, ora nouă și ziua, plus ce a spus elevul (de pildă că atunci nu poate). Bifezi cui trimiți mesaj și îl poți schimba. Abia la „Salvează mutările” intră în program — toate odată sau niciuna: dacă între timp ziua s-a schimbat, nu se salvează nimic.",
+        "După salvare, mesajele pe rând: „Trimite pe WhatsApp lui …”, cu ora veche și cea nouă scrise „de la ora … la ora …”. Fiecare pleacă o singură dată — rândul se bifează „Trimis ✓”. Elevii care nu s-au mutat cu adevărat nu primesc nimic. Dacă telefonul repornește aplicația cât ești în WhatsApp, regăsești lista cu ce ai trimis deja.",
+        "Cât n-ai trimis niciun mesaj, „Revino la programul de dinainte” pune toate orele vechi la loc, tot dintr-o bucată. În istoricul fiecărei ședințe rămâne mutarea."
+    ],
+    scurt: "În calendar poți muta o ședință trăgând-o: ține apăsat pe ea și du-o pe altă oră sau peste altă ședință, ca să-și schimbe orele."
+}, {
+    v: "v2.68.8.8",
+    titlu: "Orele indisponibile se văd și când muți o ședință",
+    puncte: [
+        "Reparat: în formularul ședinței (programare nouă sau mutare pe altă zi/oră), grila orelor arăta ca libere și orele care cad peste un interval marcat indisponibil. Acum ele apar hașurate, cu chenar întrerupt, ca în calendar.",
+        "Se pot alege în continuare — la salvare te întreabă o dată, ca până acum —, dar nu mai par libere. La fel orele care cad peste pauzele tale din Setări.",
+        "Dacă intervalul ales trece peste un astfel de marcaj, sub grilă scrie pe loc: „Intervalul ales trece peste 11:30–12:00, marcat indisponibil.”"
+    ],
+    scurt: null
+}, {
     v: "v2.68.7.8",
     titlu: "Mesajul pleacă la elevul potrivit",
     puncte: [
@@ -17073,6 +17948,33 @@ function y3() {
         let iasP = iasUrmatorRamas(n);
         iasP && setTimeout(() => v(iasX => iasX || iasP), 1200)
     }, [t]);
+    /* Mutările prin tragere din calendar: întâi fereastra de confirmare, apoi
+       mesajele. Coada mesajelor se regăsește și după o repornire. */
+    let [iasMA, iasPuneMA] = (0, o.useState)(null),
+        iasMutariVazute = (0, o.useRef)(!1);
+    (0, o.useEffect)(() => {
+        if (t || iasMutariVazute.current) return;
+        iasMutariVazute.current = !0;
+        let iasR = iasMutariRamase(n);
+        iasR && setTimeout(() => iasPuneMA(iasX => iasX || iasR), 1400)
+    }, [t]);
+    /* Tranzacția: verificată pe programul de acum, apoi scrisă dintr-o bucată.
+       Dacă scrierea pe telefon nu reușește, se desface tot ce s-a pus. */
+    let iasMutariSalveaza = (iasData, iasSch, iasGata, iasNota) => {
+            if (B.current) { iasGata({ ok: !1, motiv: "Acces expirat. Cere prelungirea ca s\u0103 po\u021Bi modifica." }); return }
+            let iasM = iasMutariVerifica(n, iasData, iasSch);
+            if (iasM) { iasGata({ ok: !1, motiv: iasM }); return }
+            let iasLa = Yn();
+            ce(F => iasMutariAplica(F, iasData, iasSch, iasLa, iasNota), iasOk => {
+                iasOk || e(F => iasMutariDesface(F, iasData, iasSch, iasLa));
+                iasGata({ ok: iasOk, motiv: iasOk ? "" : "Salvarea a e\u0219uat pe telefon. Nu s-a schimbat nimic." })
+            })
+        },
+        iasMutariDeschide = (iasData, iasSch, iasGataHk) => {
+            let iasAlese = {};
+            iasSch.forEach(m => { let el = n.students.find(x => x.id === m.studentId); iasAlese[m.id] = !!(el && el.phone) });
+            iasPuneMA({ etapa: "confirma", data: iasData, schimbari: iasSch, alese: iasAlese, texte: iasMutariTexte(n, iasData, iasSch), trimise: {}, gataHk: iasGataHk, eroare: "" })
+        };
     (0, o.useEffect)(() => {
         // când se cere închiderea unei ferestre, spunem și de ce
         let I = () => Y("\xCEnchide mai \xEEnt\xE2i fereastra deschis\u0103.", "error");
@@ -17259,9 +18161,12 @@ function y3() {
     function Ne() {
         gf(null), b(null), E("")
     }
-    let ce = (0, o.useCallback)(I => {
+    /* iasDupa, dacă e dat, află dacă scrierea pe telefon a reușit — mutările
+       prin tragere anunță elevii doar după o salvare reușită. */
+    let ce = (0, o.useCallback)((I, iasDupa) => {
         if (B.current) {
             Y("Acces expirat. Cere prelungirea ca s\u0103 po\u021Bi modifica.", "error");
+            iasDupa && iasDupa(!1);
             return
         }
         e(F => {
@@ -17272,10 +18177,12 @@ function y3() {
                     schemaVersion: f0,
                     appVersion: ri
                 }), !1)).then(ee => {
-                    ee || Y("Salvarea a e\u0219uat. Verific\u0103 conexiunea.", "error")
-                }).catch(() => Y("Salvarea a e\u0219uat. Verific\u0103 conexiunea.", "error"))
+                    ee || Y("Salvarea a e\u0219uat. Verific\u0103 conexiunea.", "error");
+                    iasDupa && iasDupa(!!ee)
+                }).catch(() => { Y("Salvarea a e\u0219uat. Verific\u0103 conexiunea.", "error"), iasDupa && iasDupa(!1) })
             } catch {
-                Y("Salvarea a e\u0219uat. Verific\u0103 conexiunea.", "error")
+                Y("Salvarea a e\u0219uat. Verific\u0103 conexiunea.", "error");
+                iasDupa && iasDupa(!1)
             }
             return V
         })
@@ -18096,6 +19003,12 @@ function y3() {
           user-select: none;
           touch-action: pan-y;
         }
+        /* Cât tragi o ședință: mâna care ține, nicio selecție de text. */
+        .ias-trage-activ, .ias-trage-activ * {
+          cursor: grabbing !important;
+          -webkit-user-select: none !important;
+          user-select: none !important;
+        }
 
         /* Aplicația nu e o pagină de citit: ținutul apăsat pe un buton sau pe o
            listă nu trebuie să selecteze text și să ridice meniul telefonului cu
@@ -18817,6 +19730,7 @@ function y3() {
         data: n,
         onUpdateSettings: hn,
         onRecordExam: we,
+        onMutari: iasMutariDeschide,
         onOpenSession: (I, F) => d({
             open: !0,
             mode: I,
@@ -19049,6 +19963,29 @@ function y3() {
         /* Unele salvări au două mesaje (elevul nou și cel de dinainte): după
            ce l-ai trimis pe primul sau ai zis „Mai târziu”, vine al doilea. */
         onClose: () => { g && g.pas === 2 && iasUitaUrmator(), v(g && g.urmator ? g.urmator : null) }
+    }), o.default.createElement(IasMutariFereastra, {
+        stare: n,
+        ma: iasMA,
+        onSchimba: iasNou => { iasNou && iasNou.etapa === "trimite" && iasMutariTine(iasNou), iasPuneMA(iasNou) },
+        onInchide: () => { iasMA && iasMA.etapa === "trimite" && iasMutariUita(), iasPuneMA(null) },
+        onSalveaza: () => {
+            let iasCe = iasMA;
+            iasMutariSalveaza(iasCe.data, iasCe.schimbari, iasRez => {
+                if (!iasRez.ok) { iasPuneMA(iasX => iasX && { ...iasX, eroare: iasRez.motiv }); return }
+                iasCe.gataHk && iasCe.gataHk({ ok: !0 });
+                let iasNou = { ...iasCe, etapa: "trimite", la: Date.now(), gataHk: null, eroare: "" };
+                /* fără toast: titlul ferestrei spune deja „Mutările sunt salvate”,
+                   iar toastul ar acoperi butonul de trimitere */
+                iasMutariTine(iasNou), iasPuneMA(iasNou)
+            }, " (mutat\u0103 prin tragere)")
+        },
+        onRevino: () => {
+            let iasCe = iasMA;
+            iasMutariSalveaza(iasCe.data, iasCe.schimbari.map(m => ({ ...m, de: m.la, la: m.de })), iasRez => {
+                if (!iasRez.ok) { iasPuneMA(iasX => iasX && { ...iasX, eroare: iasRez.motiv }); return }
+                iasMutariUita(), iasPuneMA(null), Y("Programul de dinainte e la loc.")
+            }, " (revenire la programul de dinainte)")
+        }
     }), iasProgramPornit ? o.default.createElement(IasCereProgram, {
         elev: iasCerereProgram,
         setari: n.settings,
