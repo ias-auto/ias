@@ -2,6 +2,8 @@
 <html lang="ro">
 <head>
 <meta charset="utf-8">
+<!-- De unde are voie pagina să ia ceva și unde poate trimite: numai de pe site-ul ei, plus biblioteca de animații și fonturile. Dacă în pagină ar ajunge vreodată un cod străin, datele elevilor n-ar avea încotro să plece. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#e9eef6">
 <meta name="mobile-web-app-capable" content="yes">

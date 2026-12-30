@@ -194,12 +194,6 @@ function v0(n, e) {
         }))
 }
 
-function y0(n, e, t) {
-    if (!n || !n.length) return null;
-    let a = e + (t || si);
-    return n.find(r => e < r.end && a > r.start) || null
-}
-
 /* Pauzele de masă, așa cum le-ai stabilit în Setări: se repetă în fiecare zi
    lucrătoare, fără să le mai marchezi de fiecare dată. Intră în aceeași oală cu
    intervalele barate manual, deci calendarul le hașurează la fel, planul le
@@ -241,6 +235,8 @@ function b0(n, e) {
     return manuale.concat(iasPauze(n, e))
 }
 
+/* Primul interval ocupat (blocaj, pauză sau examen practic) peste care ar cădea
+   o ședință pornită la minutul e, lungă de t. */
 function bf(n, e, t) {
     if (!n || !n.length) return null;
     let a = e + (t || si);
@@ -318,24 +314,16 @@ var sr = {
         // îi așază grupat, ca să nu schimbi mașina de la o ședință la alta.
         masini: []
     },
+    /* Stările unei ședințe, toate într-un loc: numele întreg și cel scurt,
+       culoarea de pe carduri și din formular, dunga din calendar. „Efectuată" și
+       „Anulată" se pot alege doar la o ședință care există deja. */
     go = {
-        scheduled: {
-            label: "Programat\u0103",
-            c: "blue"
-        },
-        pending: {
-            label: "A\u0219teapt\u0103 confirmare",
-            c: "amber"
-        },
-        completed: {
-            label: "Efectuat\u0103",
-            c: "emerald"
-        },
-        cancelled: {
-            label: "Anulat\u0103",
-            c: "red"
-        }
+        scheduled: { label: "Programat\u0103", scurt: "Programat\u0103", culoare: "#2b6cb0", dunga: "bg-blue-500" },
+        pending: { label: "A\u0219teapt\u0103 confirmare", scurt: "A\u0219teapt\u0103", culoare: "#c2810a", dunga: "bg-amber-500" },
+        completed: { label: "Efectuat\u0103", scurt: "Efectuat\u0103", culoare: "#00875a", dunga: "bg-emerald-500", doarEdit: !0 },
+        cancelled: { label: "Anulat\u0103", scurt: "Anulat\u0103", culoare: "#c0392b", dunga: "bg-red-500", doarEdit: !0 }
     },
+    iasStareSedinta = s => go[s] || go.scheduled,
     ie = "w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400 bg-white",
     DA = {
         dawn: {
@@ -533,40 +521,76 @@ function bu(n, e, t, a) {
     return n < t + a && t < n + e
 }
 
-function w0(n, e, t, a, r) {
-    let i = Fa(r);
+/* Ordinea din calendar: întâi ziua, apoi ora. */
+function iasDupaZiSiOra(a, b) {
+    return a.date === b.date ? (Number(a.startMin) || 0) - (Number(b.startMin) || 0) : a.date < b.date ? -1 : 1
+}
+
+/* Ședințele unui elev. Aproape tot ce se arată despre un elev pornește de la ele,
+   iar căutarea lor prin toată lista, pentru fiecare elev și fiecare cifră, făcea
+   ecranele tot mai greoaie pe măsură ce se adună ședințele. De aceea lista se
+   împarte o singură dată, pe elevi, și se ține minte cât trăiește ea: lista nu se
+   schimbă niciodată pe loc — orice modificare face una nouă, iar împărțirea veche
+   dispare odată cu lista veche. Întoarce lista de citit, nu de modificat. */
+function iasAleElevului(sesiuni, id) {
+    if (!sesiuni || !sesiuni.length) return [];
+    let tinute = iasAleElevului.tinute || (iasAleElevului.tinute = new WeakMap), impartite = tinute.get(sesiuni);
+    if (!impartite || impartite.cate !== sesiuni.length) {
+        let pe = new Map;
+        sesiuni.forEach(s => { let ale = pe.get(s.studentId); ale ? ale.push(s) : pe.set(s.studentId, [s]) });
+        impartite = { cate: sesiuni.length, pe: pe };
+        tinute.set(sesiuni, impartite)
+    }
+    return impartite.pe.get(id) || []
+}
+
+/* Se calcă pe picioare cu altă ședință? O ședință care există deja își aduce
+   durata ei; una nouă o ia din Setări. */
+function w0(n, e, t, a, r, iasDurata) {
+    let i = iasDurata || Fa(r);
     return n.some(s => s.id !== a && s.date === e && s.status !== "cancelled" && !s.otherInstructor && bu(t, i, s.startMin, or(s, r)))
 }
 
 function Nw(n, e, t, a) {
-    return n.some(r => r.id !== a && r.studentId === e && r.date === t && r.status !== "cancelled")
+    return iasAleElevului(n, e).some(r => r.id !== a && r.date === t && r.status !== "cancelled")
 }
 
 function Pw(n, e, t, a) {
     let r = ft(Gi(Ue(t)));
-    return n.filter(i => i.id !== a && i.studentId === e && i.status !== "cancelled" && ft(Gi(Ue(i.date))) === r).length
+    return iasAleElevului(n, e).filter(i => i.id !== a && i.status !== "cancelled" && ft(Gi(Ue(i.date))) === r).length
 }
 
 function Af(n, e) {
-    return n.filter(t => t.studentId === e && t.status !== "cancelled").length
+    return iasAleElevului(n, e).filter(t => t.status !== "cancelled").length
 }
 
 function S0(n, e) {
-    return n.filter(t => t.studentId === e && t.status === "completed").length
+    return iasAleElevului(n, e).filter(t => t.status === "completed").length
 }
 
-function bo(n) {
-    return (Number(n.includedHours) || 0) + (Number(n.extraHours) || 0)
-}
-
-/* Câte ședințe mai are de făcut. Fără setări nu se pot socoti pachetele, așa
-   că cine le are la îndemână le dă; ceilalți merg pe socoteala veche. */
-function kf(n, e, iasSet) {
-    if (iasSet) {
-        var t = iasImpartire(n, e, iasSet);
-        return Math.max(0, t.total - Af(e, n.id))
+/* ============ CIFRELE UNUI ELEV ============
+   O singură socoteală pentru listă, fișă, raport și plan, ca să nu spună fiecare
+   alt număr:
+     total        — câte ședințe are dreptul să facă: incluse, din pachete și
+                    cele date la bucată (vezi iasImpartire);
+     efectuate    — câte a făcut;
+     programate   — puse în calendar, încă nefăcute;
+     ramase       — total minus efectuate;
+     neprogramate — câte mai are de pus în calendar. */
+function iasCifre(elev, sesiuni, setari) {
+    let total = iasImpartire(elev, sesiuni, setari).total, inCalendar = Af(sesiuni, elev.id), efectuate = S0(sesiuni, elev.id);
+    return {
+        total: total,
+        efectuate: efectuate,
+        programate: inCalendar - efectuate,
+        ramase: Math.max(0, total - efectuate),
+        neprogramate: Math.max(0, total - inCalendar)
     }
-    return Math.max(0, bo(n) - Af(e, n.id))
+}
+
+/* Câte ședințe mai are de pus în calendar. */
+function kf(n, e, t) {
+    return iasCifre(n, e, t).neprogramate
 }
 
 /* Câte ședințe se țin deoparte pentru examen. Era o cifră scrisă în cod; acum
@@ -593,7 +617,7 @@ function Dw(n) {
         trecute: 0,
         ramase: wf
     };
-    let e = Math.max(0, Math.round((Ue(Be()).getTime() - Ue(n.asteptareDin).getTime()) / 864e5));
+    let e = Math.max(0, Sf(n.asteptareDin, Be()));
     return {
         trecute: e,
         ramase: Math.max(0, wf - e)
@@ -603,7 +627,7 @@ function Dw(n) {
 /* Ședințele obligatorii după adeverință. Cine vine la perfecționare n-are
    adeverință și n-are ședințe obligatorii — are permis. */
 function UA(n, e) {
-    return !n || n.perfectionare || !n.adeverintaDin ? 0 : e.filter(t => t.studentId === n.id && t.status === "completed" && t.date >= n.adeverintaDin).length
+    return !n || n.perfectionare || !n.adeverintaDin ? 0 : iasAleElevului(e, n.id).filter(t => t.status === "completed" && t.date >= n.adeverintaDin).length
 }
 /* Elevul plecat o perioadă: vacanță, deplasare, orice. Ține două date, ambele
    inclusiv. În ziua în care se întoarce e din nou disponibil. */
@@ -619,7 +643,7 @@ function iasOcupatZi(stare, data) {
     (stare.sessions || []).forEach(function (x) {
         if (x.date !== data || x.status === "cancelled" || x.otherInstructor) return;
         var s2 = Number(x.startMin) || 0;
-        din.push({ start: s2, end: s2 + (Number(x.duration) || si) })
+        din.push({ start: s2, end: s2 + or(x, stare.settings) })
     });
     /* Examenul practic ține mașina ocupată toată perioada lui. */
     v0(stare.students, data).forEach(function (x) {
@@ -670,12 +694,6 @@ var IAS_CUVINTE_SETARI = {
 /* Grupa rămasă deschisă se ține minte cât e pornită aplicația. */
 var iasSetariTinut = { grup: "zi" };
 
-function iasFaraSemne(t) {
-    var x = String(t || "").toLowerCase();
-    try { x = x.normalize("NFD").replace(/[̀-ͯ]/g, "") } catch (e) {}
-    return x
-}
-
 function iasGrupeSetari(randuri) {
     var puse = {},
         grupe = IAS_GRUPE_SETARI.map(function (g) {
@@ -720,6 +738,12 @@ function iasSpalatPus(stare, azi) {
     return (((stare && stare.settings) || {}).blocks || []).some(function (b) {
         return b.date === azi && iasESpalat(b)
     })
+}
+
+/* Intervalul indisponibil propus când apeși „Marchează indisponibil”: primele
+   trei ore din program. */
+function iasIntervalNou(setari) {
+    return { allDay: !1, startMin: setari.startMin, endMin: Math.min(1440, setari.startMin + 180), note: "" }
 }
 
 /* O oră liberă azi: prima de acum încolo, în programul zilei. Dacă ziua e
@@ -917,7 +941,14 @@ function iasZilePlecat(elev) {
    e aici, să conducă. */
 var Pf = n => !!n && !n.withdrawn && !ho(n) && (n.perfectionare || n.examResult !== "promovat"),
     RA = 10,
-    Sf = (n, e) => Math.round((Ue(e).getTime() - Ue(n).getTime()) / 864e5),
+    /* a câta zi e, numărată de la 1970 — așa două date se scad fără ceasuri și
+       fără trecerea la ora de vară */
+    iasNrZi = n => {
+        let [e, t, a] = n.split("-").map(Number);
+        return Date.UTC(e, t - 1, a) / 864e5
+    },
+    /* câte zile sunt de la prima dată la a doua */
+    Sf = (n, e) => iasNrZi(e) - iasNrZi(n),
     Mf = (n, e) => {
         if (!n || !n.examDate) return !1;
         let t = Sf(e, n.examDate);
@@ -979,15 +1010,13 @@ function iasCatTineDeoparte(x, setari) {
 function iasTinutDeoparte(x, sesiuni, setari) {
     if (!x || x.withdrawn || x.perfectionare || ho(x) || x.examResult === "promovat") return null;
     if (iasPastrareEliberata(x)) return null;
-    let P = iasPastrareElev(x, setari), S = sesiuni || [], total = iasImpartire(x, S, setari).total;
-    if (!(total > 0)) return null;
-    let ramase = kf(x, S, setari), facute = S0(S, x.id);
-    if (ramase > P.nr || facute < total - P.nr) return null;
-    return { fel: P.fel, nr: P.nr, ramase: Math.max(0, ramase), facut: facute >= total }
+    let P = iasPastrareElev(x, setari), C = iasCifre(x, sesiuni || [], setari);
+    if (!(C.total > 0) || C.neprogramate > P.nr || C.efectuate < C.total - P.nr) return null;
+    return { fel: P.fel, nr: P.nr, ramase: C.neprogramate, facut: C.efectuate >= C.total }
 }
 
 function GA(n, e, t, iasSet) {
-    let a = kf(n, e, iasSet);
+    let C = iasCifre(n, e, iasSet), a = C.neprogramate;
     if (a <= 0) return 0;
     /* Rezerva de examen e la alegerea ta și e oprită din pornire. Aici se lua
        oricum trei ore deoparte, fiindcă setările nu ajungeau până la funcția
@@ -996,7 +1025,7 @@ function GA(n, e, t, iasSet) {
     /* Ce păstrezi pentru examen se scade până se eliberează — la adeverință
        sau la data examenului trecută pe fișă, după alegerea de pe fișa lui.
        Nu mai așteaptă zilele dinaintea examenului: atunci n-ai mai avea când. */
-    let r = Math.min(iasCatTineDeoparte(n, iasSet || null), iasSet ? iasImpartire(n, e, iasSet).total : bo(n));
+    let r = Math.min(iasCatTineDeoparte(n, iasSet), C.total);
     return n.examDate && t >= n.examDate ? 0 : Math.max(0, a - r)
 }
 
@@ -1022,11 +1051,11 @@ function VA(n, e, t, a, iasSet) {
 }
 
 function Fw(n, e) {
-    return n.filter(t => t.studentId === e && t.status !== "cancelled" && t.type === "included").length
+    return iasAleElevului(n, e).filter(t => t.status !== "cancelled" && t.type === "included").length
 }
 
 function WA(n, e) {
-    return n.filter(t => t.studentId === e && t.status !== "cancelled" && t.otherInstructor).length
+    return iasAleElevului(n, e).filter(t => t.status !== "cancelled" && t.otherInstructor).length
 }
 
 function gw(n, e) {
@@ -1038,10 +1067,6 @@ function Bw(n, e) {
 }
 var ur = n => (n && n.oreTip) === "included" ? "included" : "extra",
     hu = n => n === "included" ? "ore incluse" : "ore suplimentare";
-
-function zw(n, e) {
-    return ii(e).reduce((t, a) => ur(a) === "extra" ? t + Df(n, a.id) * (Number(a.hours) || 0) : t, 0)
-}
 
 function Ow(n, e, t) {
     return iasImpartire(n, e, t).deIncasat
@@ -1061,12 +1086,6 @@ function iasMasinaImplicita(setari) {
     if (lista.length === 1) return lista[0].id;
     var aleasa = (setari || {}).masinaImplicita;
     return lista.some(function (m) { return m.id === aleasa }) ? aleasa : ""
-}
-
-function iasNumeMasina(setari, id) {
-    var m = iasMasina(setari, id);
-    if (!m) return "";
-    return m.nume + (m.cutie ? " \xB7 " + (m.cutie === "automata" ? "automat\u0103" : "manual\u0103") : "");
 }
 
 function ii(n) {
@@ -1231,31 +1250,11 @@ function $A({
             borderColor: "var(--line)",
             background: "var(--surface)"
         }
-    }, o.default.createElement("span", {
-        className: "flex items-center justify-center rounded shrink-0",
-        style: {
-            width: 16,
-            height: 16,
-            border: `1.5px solid ${a.laScoala?"var(--accent)":"var(--line-2)"}`,
-            background: a.laScoala ? "var(--accent)" : "transparent",
-            color: "#3a2100",
-            fontSize: 11,
-            fontWeight: 900,
-            lineHeight: 1
-        }
-    }, a.laScoala ? "\u2713" : ""), o.default.createElement("span", {
+    }, o.default.createElement(IasBifa, { pusa: a.laScoala, latura: 16 }), o.default.createElement("span", {
         className: "text-xs text-slate-600 flex-1"
     }, "Se achit\u0103 direct la \u0219coal\u0103")), o.default.createElement("p", {
         className: "text-xs text-slate-400 mb-3"
-    }, a.laScoala ? "Suma se trece singur\u0103 ca plat\u0103 la \u0219coal\u0103, deci nu r\u0103m\xE2ne datorie la tine. " : "", Number(a.hours) > 0 ? a.oreTip === "included" ? 'Orele intr\u0103 la \u201Eincluse" pe cardul elevului: nu se mai adun\u0103 la datoria lui, ca \u0219colarizarea.' : 'Orele intr\u0103 la \u201Esuplimentare" \u0219i sunt deja pl\u0103tite prin pre\u021Bul taxei \u2014 nu se mai taxeaz\u0103 \xEEnc\u0103 o dat\u0103 la bucat\u0103.' : "Completeaz\u0103 orele doar dac\u0103 e un pachet sau o \u0219colarizare \u2014 atunci bifarea taxei pe cardul elevului i le adaug\u0103 automat."), o.default.createElement("div", {
-        className: "flex gap-2"
-    }, o.default.createElement("button", {
-        onClick: () => r(null),
-        className: "flex-1 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
-    }, "Renun\u021B\u0103"), o.default.createElement("button", {
-        onClick: i,
-        className: "flex-1 py-2 rounded-lg bg-slate-900 text-white text-sm"
-    }, "Salveaz\u0103"))) : o.default.createElement("button", {
+    }, a.laScoala ? "Suma se trece singur\u0103 ca plat\u0103 la \u0219coal\u0103, deci nu r\u0103m\xE2ne datorie la tine. " : "", Number(a.hours) > 0 ? a.oreTip === "included" ? 'Orele intr\u0103 la \u201Eincluse" pe cardul elevului: nu se mai adun\u0103 la datoria lui, ca \u0219colarizarea.' : 'Orele intr\u0103 la \u201Esuplimentare" \u0219i sunt deja pl\u0103tite prin pre\u021Bul taxei \u2014 nu se mai taxeaz\u0103 \xEEnc\u0103 o dat\u0103 la bucat\u0103.' : "Completeaz\u0103 orele doar dac\u0103 e un pachet sau o \u0219colarizare \u2014 atunci bifarea taxei pe cardul elevului i le adaug\u0103 automat."), o.default.createElement(IasPereche, { onRenunta: () => r(null), onSalveaza: i })) : o.default.createElement("button", {
         onClick: () => r({
             name: "",
             price: "",
@@ -1370,12 +1369,9 @@ function iasImpartire(elev, sesiuni, setari) {
     var pret = {};
     (setari.rateTypes || []).forEach(function (x) { pret[x.id] = Number(x.price) || 0 });
 
-    var sup = (sesiuni || []).filter(function (x) {
-        return x.studentId === elev.id && x.status !== "cancelled"
-            && !x.otherInstructor && x.type !== "included"
-    }).sort(function (a, b) {
-        return (a.date + Se(a.startMin)).localeCompare(b.date + Se(b.startMin))
-    });
+    var sup = iasAleElevului(sesiuni, elev.id).filter(function (x) {
+        return x.status !== "cancelled" && !x.otherInstructor && x.type !== "included"
+    }).sort(iasDupaZiSiOra);
 
     var pach = iasPacheteleLui(elev, setari),
         locuriPachete = pach.reduce(function (c, x) { return c + x.ore }, 0),
@@ -1450,23 +1446,86 @@ function iasImpartire(elev, sesiuni, setari) {
 function jA(n, e, t) {
     return iasImpartire(n, e, t).stare
 }
+/* ===== Datele aplicației =====
+
+   Elevii, ședințele și setările stau într-o singură intrare, pe telefon. Se citesc
+   și se scriu numai prin funcțiile de aici. */
+var IAS_DATE = "ias:app-data",
+    IAS_DATE_STRICATE = "ias:app-data-stricat";
+
+/* Câmpurile care sunt text și cele care sunt liste de înregistrări, oriunde apar.
+   Aplicația le scrie mereu așa. Altfel pot veni doar dintr-un fișier stricat sau
+   umblat cu mâna, iar un singur câmp greșit oprea un ecran întreg. */
+var IAS_TEXTE_DATE = new Set(("name lastName firstName phone group county licenseCategory regNumber sex birthDate area masina enrollDate limba notes "
+        + "defaultLocation location domLink pachet examDate examPeriod examResult theoryExamDate theoryExamResult asteptareDin adeverintaDin plecatDin plecatPana "
+        + "tura turaData absolvit dosarDe type status instructorName date data text note nume action at atSession collector rezultat fel currency numeleTau numeScoala telefonulTau theme").split(" ")),
+    IAS_LISTE_DATE = new Set("students sessions licente varsaminte deoparte payments notite examIstoric feeLog reminders history locations rateTypes feeTypes pauze blocks masini limbi".split(" "));
+
+/* O adresă de hartă primită din afară se deschide doar dacă e chiar o adresă web. */
+var iasLinkBun = x => typeof x == "string" && /^https?:\/\//i.test(x);
+
+/* O înregistrare în forma ei: numărul pus în loc de text devine text, ora scrisă ca
+   text devine număr, iar ce nu se poate folosi (un obiect în loc de nume, un text în
+   loc de listă) dispare. Dacă totul e în regulă, întoarce chiar ce a primit. */
+function iasInForma(x) {
+    let y = x,
+        pune = (k, v) => { y === x && (y = { ...x }), v === void 0 ? delete y[k] : y[k] = v };
+    for (let k in x) {
+        let v = x[k];
+        if (v == null) continue;
+        if (IAS_TEXTE_DATE.has(k)) typeof v != "string" && pune(k, typeof v == "number" ? String(v) : void 0);
+        else if (IAS_LISTE_DATE.has(k)) {
+            let l = Array.isArray(v) ? iasListaInForma(v) : void 0;
+            l !== v && pune(k, l)
+        } else if (k === "lat" || k === "lng") typeof v == "object" && pune(k, null);
+        else if ((k === "startMin" || k === "duration") && typeof v == "string" && v.trim() && Number.isFinite(Number(v))) pune(k, Number(v))
+    }
+    /* un dosar vechi are mereu ziua și motivul lui; altceva pus acolo nu e un dosar vechi */
+    if (y.dosarInchis) {
+        let d = y.dosarInchis;
+        typeof d != "object" || Array.isArray(d) ? pune("dosarInchis", void 0)
+            : typeof d.din == "string" && typeof d.motiv == "string" || pune("dosarInchis", { ...d, din: typeof d.din == "string" ? d.din : "", motiv: typeof d.motiv == "string" ? d.motiv : "expirat" })
+    }
+    y.domLink && !iasLinkBun(y.domLink) && pune("domLink", "");
+    y.locPunct && !Fn(y.locPunct) && !iasLinkBun(y.locPunct.link) && pune("locPunct", null);
+    return y
+}
+
+function iasListaInForma(lista) {
+    let l = lista.map(z => z && typeof z == "object" && !Array.isArray(z) ? iasInForma(z) : null);
+    return l.every((z, i) => z && z === lista[i]) ? lista : l.filter(Boolean)
+}
+
+/* O ședință fără zi sau fără oră nu are unde să apară în calendar. */
+var iasSedintaBuna = s => /^\d{4}-\d\d-\d\d$/.test(s.date) && Number.isFinite(s.startMin);
+
+/* Datele citite de pe telefon ori dintr-un backup, aduse la forma cu care lucrează
+   aplicația. Ședințele care nu se pot folosi nu se pierd: stau în „deoparte” și
+   pleacă mai departe cu fiecare salvare și cu fiecare backup. */
 function Uw(n) {
-    let e = n && n.settings || {};
+    let x = iasInForma(n || {}),
+        e = x.settings && typeof x.settings == "object" ? iasInForma(x.settings) : {},
+        sesiuni = x.sessions || [],
+        rele = sesiuni.filter(s => !iasSedintaBuna(s)),
+        deoparte = [...x.deoparte || [], ...rele],
+        /* un dosar vechi fără omul lui (șters sau lipsă din fișier) n-ar mai avea de
+           unde să fie deschis: rămâne o fișă obișnuită, la Retrași */
+        oameni = new Set((x.students || []).filter(t => !t.dosarInchis).map(t => t.id));
     return {
-        students: (Array.isArray(n && n.students) ? n.students : []).map(t => ({
-            ...t,
-            payments: (Array.isArray(t.payments) ? t.payments : []).map(a => a && a.id ? a : {
-                ...a || {},
-                id: Vt("pay")
-            })
-        })),
-        sessions: Array.isArray(n && n.sessions) ? n.sessions : [],
-        licente: Array.isArray(n && n.licente) ? n.licente : [],
-        varsaminte: Array.isArray(n && n.varsaminte) ? n.varsaminte : [],
+        students: (x.students || []).map(t => {
+            t.dosarInchis && !oameni.has(t.dosarDe) && (t = { ...t }, delete t.dosarInchis, delete t.dosarDe);
+            let plati = t.payments || [];
+            return t.id && t.payments && plati.every(a => a.id) ? t : { ...t, id: t.id || Vt("stu"), payments: plati.map(a => a.id ? a : { ...a, id: Vt("pay") }) }
+        }),
+        sessions: rele.length ? sesiuni.filter(iasSedintaBuna) : sesiuni,
+        licente: x.licente || [],
+        varsaminte: x.varsaminte || [],
+        ...deoparte.length ? { deoparte } : null,
         settings: {
             ...sr,
             ...e,
             theme: e.theme || sr.theme,
+            workDays: Array.isArray(e.workDays) ? e.workDays : sr.workDays,
             rateTypes: e.rateTypes || sr.rateTypes,
             employer: {
                 ...sr.employer,
@@ -1476,6 +1535,71 @@ function Uw(n) {
             locations: e.locations || []
         }
     }
+}
+
+function iasBrutDePeTelefon() {
+    try { return window.localStorage.getItem(IAS_DATE) } catch (x) { return null }
+}
+
+/* Spune și cum le-a găsit: „goale” (aplicație nouă), „bune” sau „stricate” (textul
+   nu se mai înțelege). Înainte, un text stricat trecea drept aplicație goală, iar
+   prima salvare îl ștergea pentru totdeauna. */
+function iasCitesteDatele() {
+    let brut = iasBrutDePeTelefon();
+    if (!brut) return { stare: "goale", brut };
+    try {
+        let x = JSON.parse(brut);
+        if (!x || typeof x !== "object" || Array.isArray(x)) throw new Error("nu sunt datele aplicației");
+        return { stare: "bune", brut, date: Uw(x) }
+    } catch (x) { return { stare: "stricate", brut } }
+}
+
+/* Întoarce textul scris, ca fereastra să știe ce a pus ea pe telefon. Aruncă o
+   eroare dacă nu încape sau dacă browserul nu lasă nimic să fie păstrat. */
+function iasScrieDatele(date) {
+    let brut = JSON.stringify({ ...date, schemaVersion: f0, appVersion: ri });
+    window.localStorage.setItem(IAS_DATE, brut);
+    return brut
+}
+
+/* De ce n-a mers scrierea, pe înțeles. */
+function iasDeCeNuSalveaza(x) {
+    return x && /quota/i.test(`${x.name} ${x.message}`) ? "telefonul nu mai are loc pentru datele aplicației" : "browserul nu lasă aplicația să păstreze date"
+}
+
+/* Ce e într-un fișier adus de tine: un backup întreg sau fișa unui elev trimisă de
+   un coleg. Aruncă o eroare dacă nu e niciuna, nici alta. */
+function iasCitesteFisier(text) {
+    let x = JSON.parse(text);
+    if (x && x.kind === Rw && x.student) return { elev: x };
+    if (!x || !Array.isArray(x.students) || !Array.isArray(x.sessions)) throw new Error("structura");
+    return { backup: Uw(x) }
+}
+
+/* Dă telefonului un fișier de descărcat. Adresa lui mai trăiește un minut: Safari
+   poate începe descărcarea abia după ce s-a terminat atingerea, iar dacă adresa a
+   dispărut între timp nu mai vine nimic — deși mesajul zicea că da. */
+function iasDescarca(text, nume, fel = "application/json") {
+    let adresa = URL.createObjectURL(new Blob([text], { type: fel })),
+        a = document.createElement("a");
+    a.href = adresa, a.download = nume, document.body.appendChild(a), a.click(), document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(adresa), 6e4)
+}
+
+/* Trimite un fișier prin fereastra de partajare a telefonului. Întoarce „da”,
+   „renuntat” (ai închis-o) sau „nu” (telefonul nu primește fișiere). Unele
+   telefoane refuză tipul adevărat, dar îl primesc ca text simplu. */
+async function iasTrimiteFisier(text, nume, fel, detalii) {
+    for (let tip of [fel, "text/plain"]) try {
+        let f = new File([text], nume, { type: tip });
+        if (navigator.canShare && navigator.canShare({ files: [f] })) {
+            await navigator.share({ files: [f], ...detalii });
+            return "da"
+        }
+    } catch (x) {
+        if (x && x.name === "AbortError") return "renuntat"
+    }
+    return "nu"
 }
 var Rw = "ias-student";
 
@@ -1501,7 +1625,7 @@ function XA(n, e, iasSetari) {
         /* Ședințele plecate cu elevul poartă indicativul tău: la colegul care-l
            primește ele sunt ore făcute cu altcineva, deci se trec ca atare, cu
            numele tău scris în dreptul lor. */
-        sessions: e.filter(t => t.studentId === n.id).map(t => t.otherInstructor ? t : {
+        sessions: iasAleElevului(e, n.id).map(t => t.otherInstructor ? t : {
             ...t,
             otherInstructor: !0,
             instructorName: semn
@@ -1510,18 +1634,18 @@ function XA(n, e, iasSetari) {
 }
 
 function YA(n, e) {
-    let t = e.student || {},
+    let t = iasInForma(e.student || {}),
         a = n.students.find(u => u.id === t.id),
         r = a ? Vt("stu") : t.id || Vt("stu"),
         i = {
             ...t,
             id: r,
             transferredFrom: e.exportedAt || Yn(),
-            payments: Array.isArray(t.payments) ? t.payments : []
+            payments: t.payments || []
         },
         s = 0,
-        l = (e.sessions || []).map(u => {
-            let d = u.status !== "cancelled" && !u.otherInstructor && w0(n.sessions, u.date, u.startMin, null, n.settings);
+        l = iasListaInForma(Array.isArray(e.sessions) ? e.sessions : []).filter(iasSedintaBuna).map(u => {
+            let d = u.status !== "cancelled" && !u.otherInstructor && w0(n.sessions, u.date, u.startMin, null, n.settings, or(u, n.settings));
             return d && s++, {
                 ...u,
                 id: Vt("ses"),
@@ -1611,7 +1735,7 @@ function vw(n, e, t, a) {
     return Object.keys(u).sort().forEach(p => {
         let c = t.filter(x => x.status !== "cancelled" && !x.otherInstructor && x.date.startsWith(p)).length,
             m = Math.floor(Vw(a, p) * s / Math.max(.5, l)),
-            g = u[p].slice().sort((x, h) => (x.date + Se(x.startMin)).localeCompare(h.date + Se(h.startMin))),
+            g = u[p].slice().sort(iasDupaZiSiOra),
             v = 0,
             w = 0;
         g.forEach((x, h) => {
@@ -1637,7 +1761,7 @@ function JA(n, e, t) {
             ...sr.employer,
             ...t.employer || {}
         },
-        r = n.filter(m => m.status === "completed" && m.date.startsWith(e) && !m.otherInstructor).sort((m, g) => (m.date + Se(m.startMin)).localeCompare(g.date + Se(g.startMin))),
+        r = n.filter(m => m.status === "completed" && m.date.startsWith(e) && !m.otherInstructor).sort(iasDupaZiSiOra),
         i = Vw(t, e),
         s = Number(a.hoursPerDay) || 8,
         l = Number(a.hoursPerSession) || 2,
@@ -1701,7 +1825,7 @@ var Fn = n => !!(n && n.lat != null && n.lng != null && n.lat !== "" && n.lng !=
 
 function xo(n, e) {
     let t = String(e || "").trim();
-    return t && (n && n.locations || []).find(a => a.name === t) || null
+    return t && (n && n.locations || []).find(a => String(a.name || "").trim() === t) || null
 }
 
 /* Locul „la domiciliul elevului". Stă deoparte de locurile tale din Setări:
@@ -1914,25 +2038,9 @@ function QA(n, e) {
 }
 var Yw = 5;
 
-function KA(n, e) {
-    let t = (n || []).filter(l => l.status !== "cancelled" && l.location).sort((l, u) => l.startMin - u.startMin).map(l => {
-        let u = xo(e, l.location);
-        return Fn(u) ? `${u.lat},${u.lng}` : l.location
-    }).filter((l, u, d) => u === 0 || l !== d[u - 1]);
-    if (t.length === 0) return null;
-    let a = l => encodeURIComponent(l),
-        r = t.slice(0, 10),
-        i = r.slice(0, -1);
-    return {
-        href: `https://www.google.com/maps/dir/?api=1&destination=${a(r[r.length-1])}` + (i.length ? `&waypoints=${i.map(a).join("%7C")}` : "") + "&travelmode=driving",
-        opriri: r.length
-    }
-}
-var hf = n => String(n).padStart(2, "0");
-
 function du(n, e) {
     let t = Ue(n);
-    return t.setHours(0, Math.round(e), 0, 0), `${t.getFullYear()}${hf(t.getMonth()+1)}${hf(t.getDate())}T${hf(t.getHours())}${hf(t.getMinutes())}00`
+    return t.setHours(0, Math.round(e), 0, 0), `${t.getFullYear()}${Da(t.getMonth()+1)}${Da(t.getDate())}T${Da(t.getHours())}${Da(t.getMinutes())}00`
 }
 
 function yf(n) {
@@ -1947,7 +2055,7 @@ function u0(n, e) {
 function ek(n, e) {
     let t = Be(),
         a = Fa(n.settings),
-        r = n.sessions.filter(s => s.date >= t && s.status !== "cancelled" && !s.otherInstructor).sort((s, l) => (s.date + Se(s.startMin)).localeCompare(l.date + Se(l.startMin)));
+        r = n.sessions.filter(s => s.date >= t && s.status !== "cancelled" && !s.otherInstructor).sort(iasDupaZiSiOra);
     if (!r.length) return null;
     let i = ["BEGIN:VCALENDAR", "VERSION:2.0", `PRODID:-//${fn.mark}//RO`, "CALSCALE:GREGORIAN", "METHOD:PUBLISH"];
     return r.forEach(s => {
@@ -2308,7 +2416,7 @@ function iasCuLimba(x, limba) {
 function iasNumeLimba(setari, id) {
     if (!id) return "Rom\xE2nă";
     let l = iasLimbi(setari).find(x => x.id === id);
-    return l ? l.nume : IAS_LIMBI[id] ? IAS_LIMBI[id].nume : id
+    return l && l.nume || (IAS_LIMBI[id] || {}).nume || id
 }
 
 /* Prescurtarea de pe fișă: RO, EN, UK… */
@@ -2491,18 +2599,19 @@ function IasLimbaNoua({ setari: iasS, onAdauga: iasAdauga, onRenunta: iasRenunta
                 type: "number", min: "0", inputMode: "numeric", className: ie, value: peste, onChange: q => punePeste(q.target.value)
             }))),
         o.default.createElement("p", { className: "text-xs text-slate-400 -mt-2 mb-3" }, "Tariful e cel pe care \xEEl primești la salariu pentru o ședință \xEEn limba asta."),
-        o.default.createElement("div", { className: "flex gap-2" },
-            o.default.createElement("button", { type: "button", onClick: iasRenunta, className: "flex-1 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-600" }, "Renunță"),
-            o.default.createElement("button", {
-                type: "button", disabled: !bun, "data-ias-limba-adauga": "",
-                onClick: () => iasAdauga({
+        o.default.createElement(IasPereche, {
+            fel: "adauga",
+            onRenunta: iasRenunta,
+            onSalveaza: () => iasAdauga({
                     id: alta ? "x-" + nume.trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") : id,
                     nume: alta ? nume.trim() : IAS_LIMBI[id].nume,
                     tarif: Number(tarif) || 0,
                     tarifPeste: Number(peste) || Number(tarif) || 0
                 }),
-                className: "flex-1 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium disabled:opacity-40"
-            }, "Adaugă limba")))
+            text: "Adaugă limba",
+            oprit: !bun,
+            marca: "data-ias-limba-adauga"
+        }))
 }
 
 /* Ce se scrie în Setări când se schimbă limbile: lista și, pentru engleză,
@@ -2605,13 +2714,6 @@ function IasBunVenitLimbi({ setari: J, onSchimba: e }) {
             className: "w-full py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm"
         }, `Revino la textul implicit \xEEn ${IAS_LIMBI[id].nume.toLowerCase()}`))
 }
-
-/* Numele de dinainte, pentru engleză. */
-var IAS_ZILE_EN = IAS_LIMBI.en.zile, IAS_LUNI_EN = IAS_LIMBI.en.luni, iasBunVenitEn = IAS_LIMBI.en.bunVenit;
-function iasFoEn(n) { return iasFoLimba("en", n) }
-function iasBunVenitEngleza(n, e) { return iasBunVenitStrain("en", n, e) }
-function iasMesajEngleza(n, e, t, a, r) { return iasMesajStrain("en", n, e, t, a, r) }
-function iasListaEngleza(e, N, a, W) { return iasListaStrain("en", e, N, a, W) }
 
 function ik(n, e) {
     if (iasLimbaDe(n)) return iasBunVenitStrain(iasLimbaDe(n), n, e);
@@ -2733,10 +2835,7 @@ function sk(n, e, t) {
 function iasRitmOk(sesiuni, elev, zi) {
     let pauza = Number(elev && elev.minGapDays) || 0;
     if (pauza < 2) return !0;
-    let tinta = Ue(zi).getTime();
-    return !(sesiuni || []).some(x => x.studentId === elev.id
-        && x.status !== "cancelled"
-        && Math.abs(Math.round((tinta - Ue(x.date).getTime()) / 864e5)) < pauza)
+    return !iasAleElevului(sesiuni, elev.id).some(x => x.status !== "cancelled" && Math.abs(Sf(x.date, zi)) < pauza)
 }
 
 function ok(n, e) {
@@ -2799,8 +2898,8 @@ function iasSugestiiZi(setari, data, candidati, goluri, durata, pas, sesiuni) {
     if (!timpi.length) return rand;
     var ieri = ft(pn(Ue(data), -1)), maine = ft(pn(Ue(data), 1)),
         obosit = function (Y) {
-            return (sesiuni || []).some(function (x) {
-                return x.studentId === Y.id && x.status !== "cancelled" && !x.otherInstructor && (x.date === ieri || x.date === maine)
+            return iasAleElevului(sesiuni, Y.id).some(function (x) {
+                return x.status !== "cancelled" && !x.otherInstructor && (x.date === ieri || x.date === maine)
             })
         },
         odihniti = (candidati || []).filter(function (Y) { return !obosit(Y) }),
@@ -2825,16 +2924,28 @@ function iasSugestiiZi(setari, data, candidati, goluri, durata, pas, sesiuni) {
     obositi.forEach(function (Y) { pune(Y, poateLa(Y).filter(function (t) { return !cuOdihnit(t) })) });
     return rand
 }
+/* Orele din formulare: din jumătate în jumătate de oră, pe toată ziua. */
 var mu = Array.from({
     length: 48
 }, (n, e) => e * 30);
+
+/* Alegerea unei ore. „nimic” pune în cap o variantă goală, pentru ora care se
+   poate lăsa nestabilită; atunci onAlege primește "". */
+function IasOra({ valoare, onAlege, nimic, clasa = ie, stil, marca }) {
+    return o.default.createElement("select", {
+        className: clasa, style: stil, ...marca,
+        value: valoare == null ? "" : valoare,
+        onChange: ev => onAlege(ev.target.value === "" ? "" : Number(ev.target.value))
+    }, nimic ? o.default.createElement("option", { value: "" }, nimic) : null,
+        mu.map(h => o.default.createElement("option", { key: h, value: h }, Se(h))))
+}
 
 function lk(n, e, t) {
     let a = [];
     return n.forEach(r => {
         let i = r.reminders || [];
         if (!i.length) return;
-        let s = e.filter(l => l.studentId === r.id && l.status !== "cancelled").sort((l, u) => (l.date + Se(l.startMin)).localeCompare(u.date + Se(u.startMin)));
+        let s = iasAleElevului(e, r.id).filter(l => l.status !== "cancelled").sort(iasDupaZiSiOra);
         i.forEach(l => {
             let u = s[(Number(l.atSession) || 0) - 1];
             !u || u.status === "completed" || u.date > t || a.push({
@@ -3173,6 +3284,8 @@ function iasDispCiteste(text) {
     var ora = function (x) { return Number.isInteger(x) && x >= 0 && x <= 1440 },
         intreg = function (x, a, b) { return Number.isInteger(x) && x >= a && x <= b },
         data = /^\d{4}-\d{2}-\d{2}$/,
+        /* două date, în ordine: [prima zi, ultima zi] */
+        perioada = function (x) { return Array.isArray(x) && data.test(x[0]) && data.test(x[1]) && x[0] <= x[1] ? { din: x[0], pana: x[1] } : null },
         zile = {}, date = {};
     var felDin = function (r) {
         if (!Array.isArray(r)) return null;
@@ -3198,11 +3311,9 @@ function iasDispCiteste(text) {
             date[dk] = rd
         }
     }
-    var orizont = null;
-    if (o.h != null) {
-        if (!Array.isArray(o.h) || !data.test(o.h[0]) || !data.test(o.h[1]) || o.h[0] > o.h[1]) return null;
-        orizont = { din: o.h[0], pana: o.h[1] }
-    }
+    var orizont = null, plecat = null;
+    if (o.h != null && !(orizont = perioada(o.h))) return null;
+    if (o.a != null && !(plecat = perioada(o.a))) return null;
     var tura = null;
     if (o.t != null) {
         var t = o.t;
@@ -3212,11 +3323,6 @@ function iasDispCiteste(text) {
             if (!intreg(t[4], 1, 72) || !intreg(t[5], 0, 240)) return null;
             tura.lucru = t[4], tura.liber = t[5]
         }
-    }
-    var plecat = null;
-    if (o.a != null) {
-        if (!Array.isArray(o.a) || !data.test(o.a[0]) || !data.test(o.a[1]) || o.a[0] > o.a[1]) return null;
-        plecat = { din: o.a[0], pana: o.a[1] }
     }
     if (o.p != null && o.p !== "even" && o.p !== "odd") return null;
     return {
@@ -3391,7 +3497,7 @@ function bw(n, e, t, a) {
         from: Number(i),
         to: Number(s)
     };
-    let l = n.filter(d => d.studentId === e && d.status !== "cancelled").map(d => d.startMin).sort((d, f) => d - f);
+    let l = iasAleElevului(n, e).filter(d => d.status !== "cancelled").map(d => d.startMin).sort((d, f) => d - f);
     if (l.length < 2) return null;
     let u = l.length >= 5 ? 1 : 0;
     return {
@@ -3429,12 +3535,6 @@ function iasPunctElev(elev) {
     return Fn(elev) ? { lat: Number(elev.lat), lng: Number(elev.lng) } : null
 }
 
-function iasCatDeAproape(acasa, elev) {
-    var p = iasPunctElev(elev);
-    if (!p || !Fn(acasa)) return null;
-    return QA(acasa, p)
-}
-
 /* Pentru drumul tău nu contează unde locuiește elevul, ci unde îl chemi. Cel din
    Corbu sau de lângă Tulcea vine la Năvodari și conduce de acolo spre Constanța
    — deci pentru tine e un elev de aproape, nu unul de la capătul lumii.
@@ -3448,12 +3548,8 @@ function iasCatDeAproape(acasa, elev) {
    Seara e invers: te întorci acasă, deci ultima ședință se măsoară față de casă;
    iar dacă n-ai pus casa, se ia locul de început. */
 function iasLoculDeStart(setari) {
-    var nume = ((setari || {}).locStart || "").trim();
-    if (!nume) return null;
-    var loc = ((setari || {}).locations || []).filter(function (x) {
-        return (x.name || "").trim() === nume
-    })[0];
-    return Fn(loc) ? { lat: Number(loc.lat), lng: Number(loc.lng), nume: nume } : null
+    var loc = xo(setari, (setari || {}).locStart);
+    return Fn(loc) ? { lat: Number(loc.lat), lng: Number(loc.lng), nume: String(loc.name).trim() } : null
 }
 
 function iasAncoraDimineata(setari) {
@@ -3466,13 +3562,8 @@ function iasAncoraSeara(setari) {
 
 function iasPunctIntalnire(elev, setari) {
     if (!elev) return null;
-    var nume = (elev.defaultLocation || "").trim();
-    if (nume && !iasEDomiciliu(nume)) {
-        var loc = ((setari || {}).locations || []).filter(function (x) {
-            return (x.name || "").trim() === nume
-        })[0];
-        if (Fn(loc)) return { lat: Number(loc.lat), lng: Number(loc.lng), dinLoc: !0, nume: nume }
-    }
+    var loc = iasEDomiciliu(elev.defaultLocation) ? null : xo(setari, elev.defaultLocation);
+    if (Fn(loc)) return { lat: Number(loc.lat), lng: Number(loc.lng), dinLoc: !0, nume: String(loc.name).trim() };
     var acasaLui = iasPunctElev(elev);
     return acasaLui ? { lat: acasaLui.lat, lng: acasaLui.lng, dinLoc: !1 } : null
 }
@@ -3500,8 +3591,8 @@ function iasCatSiIncotro(acasa, punct) {
 }
 
 function iasOreleLui(sesiuni, idElev) {
-    return (sesiuni || []).filter(function (x) {
-        return x.studentId === idElev && x.status !== "cancelled" && !x.otherInstructor
+    return iasAleElevului(sesiuni, idElev).filter(function (x) {
+        return x.status !== "cancelled" && !x.otherInstructor
     }).map(function (x) { return Number(x.startMin) || 0 })
 }
 
@@ -3528,32 +3619,34 @@ function uk({
             return X !== R ? X < R ? -1 : 1 : W.remaining - C.remaining
         }),
         s = Fa(t),
-        l = {};
-    i.forEach(C => {
-        l[C.id] = C.remaining
-    });
-    let u = {};
-    i.forEach(C => {
-        u[C.id] = C.weeklyLimit || 2
-    });
-    let d = {},
+        /* Ce se ține minte pe durata planului. Pe elev: câte i-au rămas, limita pe
+           săptămână, zilele în care are deja ceva (ca numere, ca să se scadă
+           repede), orele la care vine de obicei și locul unde îl chemi. Pe zi:
+           orele ocupate și după cine se face gruparea. */
+        l = {},
+        u = {},
+        d = {},
         f = {},
         p = {},
         c = {},
         m = {},
-        /* Planul trece de trei ori peste săptămâni:
+        elevi = new Map,
+        orePe = new Map,
+        punctPe = new Map,
+        /* o valoare socotită o singură dată pentru fiecare elev */
+        tine = (harta, id, socoteste) => (harta.has(id) || harta.set(id, socoteste()), harta.get(id));
+    i.forEach(C => {
+        elevi.set(C.id, C), l[C.id] = C.remaining, u[C.id] = C.weeklyLimit || 2
+    });
+    let /* Planul trece de trei ori peste săptămâni:
              1. fiecare elev o singură ședință, cu pauza cerută respectată;
              2. a doua și a treia ședință, tot cu pauza respectată;
              3. la urmă, fără pauză — mai bine lipit decât pierdut.
            Steagul ăsta spune la care treaptă suntem. */
         iasDoarPrima = !1,
-        g = (C, W) => Math.abs(Math.round((Ue(C).getTime() - Ue(W).getTime()) / 864e5)),
         /* Zilele în care elevul are deja ceva — și din plan, și din calendarul
-           tău. Până acum se uita doar la ce pusese planul în runda asta, deci
-           o ședință pe care o aveai deja în calendar nu se punea la socoteală. */
-        iasZileleLui = (C) => (c[C.id] || []).concat(
-            e.filter(R => R.studentId === C.id && R.status !== "cancelled" && !R.otherInstructor)
-             .map(R => R.date)),
+           tău: la început vin cele din calendar, apoi se adaugă ce pune planul. */
+        iasPreaAproape = (C, zi, pauza) => (c[C.id] || []).some(R => Math.abs(R - zi) < pauza),
         /* Pauza cerută: cea de pe fișa elevului, iar dacă n-are, cea pusă în
            Setări pentru toți. */
         /* Pauza scrisă pe fișa elevului e lege: ai hotărât-o anume pentru el.
@@ -3565,15 +3658,12 @@ function uk({
             let X = Number(C.minGapDays) || 0;
             return X >= 2 ? X : (Number(t.ritmPlan) || 0)
         },
-        v = (C, W) => {
-            let X = iasPauzaCeruta(C);
-            return X < 2 ? !0 : !iasZileleLui(C).some(R => g(R, W) < X)
-        },
-        /* Odihnit = n-a avut ședință nici ieri, nici azi. E o preferință, nu o
-           lege: dacă nimeni altcineva nu poate în ziua aceea, tot el o prinde.
-           Altfel un elev liber de luni până vineri primea luni, marți, miercuri
-           la rând — ceea ce nu-i face bine nimănui. */
-        iasOdihnit = (C, W) => !iasZileleLui(C).some(R => g(R, W) < 2);
+        iasLoc = (C) => tine(punctPe, C.id, () => iasPunctIntalnire(C, t)),
+        /* cât de obișnuit e elevul cu ora asta, după ședințele lui de până acum */
+        iasScor = (C, ora) => {
+            let ale = tine(orePe, C.id, () => ({ ore: iasOreleLui(e, C.id), scor: {} }));
+            return ale.scor[ora] == null ? ale.scor[ora] = iasScorObisnuinta(ale.ore, ora) : ale.scor[ora]
+        };
 
     function w(C, W, X) {
         d[C] || (d[C] = []), d[C].push([W, W + (X || s)])
@@ -3584,7 +3674,7 @@ function uk({
         return X ? !X.some(([R, K]) => bu(W, s, R, K - R)) : !0
     }
     e.filter(C => C.status !== "cancelled").forEach(C => {
-        C.otherInstructor || w(C.date, C.startMin, or(C, t)), f[`${C.studentId}_${C.date}`] = !0, (c[C.studentId] = c[C.studentId] || []).push(C.date);
+        C.otherInstructor || w(C.date, C.startMin, or(C, t)), f[`${C.studentId}_${C.date}`] = !0, (c[C.studentId] = c[C.studentId] || []).push(iasNrZi(C.date));
         let W = ft(Gi(Ue(C.date)));
         p[`${C.studentId}_${W}`] = (p[`${C.studentId}_${W}`] || 0) + 1
     });
@@ -3602,19 +3692,77 @@ function uk({
         /* Disponibilitatea spusă de elev, pe ziua aceea, are ultimul cuvânt:
            dacă a zis „miercuri de la 16:30", planul nu-l mai pune la 10.
            Fereastra ghicită din istoricul lui rămâne doar un sprijin, folosită
-           când omul n-a spus nimic. */
-        A = (C, W, X, iasZi) => {
-            if (iasZi) {
-                var f = iasFereastraZi(C, iasZi, s);
-                if (f.fel === "nu") return !1;
-                if (f.fara && W < f.fara.hi && W + s > f.fara.lo) return !1;
-                if (f.fel === "ok") return W >= f.lo && W <= f.hi
-            }
+           când omul n-a spus nimic. f e fereastra zilei (iasFereastraZi). */
+        iasPoateLa = (C, W, X, f) => {
+            if (f.fel === "nu") return !1;
+            if (f.fara && W < f.fara.hi && W + s > f.fara.lo) return !1;
+            if (f.fel === "ok") return W >= f.lo && W <= f.hi;
             return C.window && (C.window.stated || X) ? G(C, W) : !0
-        };
+        },
+        A = (C, W, X, iasZi) => iasPoateLa(C, W, X, iasFereastraZi(C, iasZi, s));
+
+    /* Cine poate fi pus în ziua z. Condițiile de aici nu țin de oră, deci se
+       socotesc o dată pe zi; singurul lucru care le schimbă e o ședință pusă
+       chiar acum, iar elevul ei iese atunci din listă. */
+    function iasCandidati(z, ne) {
+        let nr = iasNrZi(z);
+        return i.filter(he => {
+            // elevul plecat o perioadă nu intră în plan cât lipsește
+            if (l[he.id] <= 0 || f[`${he.id}_${z}`] || iasLipseste(he, z) || !Qw(he, z)) return !1;
+            let pauza = iasPauzaCeruta(he), aleSapt = p[`${he.id}_${ne}`] || 0;
+            if (pauza >= 2 && iasPreaAproape(he, nr, pauza)) return !1;
+            /* Dreptate înainte de îndesare: la prima trecere
+               intră doar cine n-are încă nicio ședință în
+               săptămâna aceea. Abia la a doua se dau și a
+               doua, a treia. Altfel un elev liber toată
+               săptămâna lua trei ședințe, iar altul,
+               potrivit mai greu, rămânea cu niciuna. */
+            if (iasDoarPrima && aleSapt > 0) return !1;
+            /* Ce păstrezi pentru examen nu intră în plan până nu se
+               eliberează — la adeverință sau la data examenului
+               trecută pe fișă, după alegerea de pe fișa elevului.
+               Bifa din Plan le include oricum, doar de data asta. */
+            let H = he.includeRezerva ? 0 : Math.min(Number(he.tineDeoparte) || 0, Number(he.remaining) || 0);
+            if (l[he.id] <= H) return !1;
+            return !(he.examDate && z >= he.examDate) && !(aleSapt >= u[he.id])
+        }).map(he => {
+            let dorita = iasPauzaDorita(he);
+            return { elev: he, fereastra: iasFereastraZi(he, z, s), pauza: dorita, odihnit: dorita < 2 || !iasPreaAproape(he, nr, dorita) }
+        })
+    }
+
+    /* Cel cu pauză cerută, dar fără nicio zi odihnită în față, se poate lipi: are
+       zile puține, iar lipit e mai bine decât pierdut. Se dă doar pe treapta
+       largă și doar cui n-are nimic în săptămâna aceea sau e îngrădit. */
+    function iasSePoateLipi({ elev: he, pauza: iasP2 }, z, ne) {
+        if ((p[`${he.id}_${ne}`] || 0) === 0) return !0;
+        /* Are deja una săptămâna asta. Îl lipim doar
+           dacă nu-i mai rămâne nicio zi odihnită în
+           săptămână — adică poate chiar numai în
+           zile una după alta. Altfel așteaptă
+           pauza, că are unde. */
+        if (iasP2 < 2) return !0;
+        /* Lipitul e pentru cel îngrădit — cine poate
+           doar în anumite zile. Elevul liber toată
+           săptămâna are unde să aștepte pauza. */
+        var iasIngradit = (Array.isArray(he.availDays) && he.availDays.length
+            && he.availDays.length < 7)
+            || (he.dispZile && Object.keys(he.dispZile).length > 0)
+            || (he.dispDate && Object.keys(he.dispDate).length > 0);
+        if (!iasIngradit) return !1;
+        for (var iasK = 1; iasK <= 6; iasK++) {
+            var iasAlta = ft(pn(Ue(z), iasK));
+            if (ft(Gi(Ue(iasAlta))) !== ne) break;   // a ieșit din săptămână
+            if (!t.workDays.includes(Ue(iasAlta).getDay())) continue;
+            if (iasLipseste(he, iasAlta) || !Qw(he, iasAlta)) continue;
+            if (!iasPreaAproape(he, iasNrZi(iasAlta), iasP2)) return !1   // mai are o zi bună, n-are rost să-l lipim
+        }
+        return !0
+    }
 
     function O(C, W, X) {
-        let R = pn(Gi(Ue(a)), W * 7);
+        let R = pn(Gi(Ue(a)), W * 7),
+            ze = t.grupare || "fara";
         for (let K = W; K < X; K++) {
             let ne = ft(R);
             for (let Y = 0; Y < 7; Y++) {
@@ -3623,52 +3771,31 @@ function uk({
                 if (z < a || M && z > M) continue;
                 let q = J.getDay();
                 if (!t.workDays.includes(q)) continue;
-                let de = Tf(t, z),
-                    ge = v0(t.examStudents, z),
-                    ye = b0(t, z);
-                for (let Ne of de) {
-                    if (z === B && Ne < $ || !x(z, Ne) || y0(ge, Ne, s) || bf(ye, Ne, s)) continue;
-                    let ce = null,
-                        ze = t.grupare || "fara",
-                        re = ze !== "fara" && m[z] || null,
-                        se = fe => {
-                            var iasBuni = [];
-                            for (let he of i) {
-                                // elevul plecat o perioadă nu intră în plan cât lipsește
-                                if (l[he.id] <= 0 || f[`${he.id}_${z}`] || iasLipseste(he, z) || !Qw(he, z) || !v(he, z)) continue;
-                                /* Dreptate înainte de îndesare: la prima trecere
-                                   intră doar cine n-are încă nicio ședință în
-                                   săptămâna aceea. Abia la a doua se dau și a
-                                   doua, a treia. Altfel un elev liber toată
-                                   săptămâna lua trei ședințe, iar altul,
-                                   potrivit mai greu, rămânea cu niciuna. */
-                                if (iasDoarPrima && (p[`${he.id}_${ne}`] || 0) > 0) continue;
-                                if (fe) {
-                                    if (ze === "harta") {
-                                        /* Gruparea pe hartă măsura până la casa
-                                           elevului. Dar doi elevi pe care îi
-                                           chemi amândoi la Năvodari sunt, pentru
-                                           tine, în același loc — chiar dacă unul
-                                           stă în Corbu și altul lângă Tulcea.
-                                           Deci măsurăm între locurile de
-                                           întâlnire, ca peste tot. */
-                                        let T = QA(iasPunctIntalnire(re, t), iasPunctIntalnire(he, t));
-                                        if (T == null || T > Yw) continue
-                                    } else if (ze === "masina") {
-                                        // aceeași mașină la rând, ca să n-o schimbi între ședințe
-                                        if ((he.masina || "") !== re) continue
-                                    } else if ((he.area || "") !== re) continue
-                                }
-                                if (C0(he, z, Ne, s)) continue;
-                                /* Ce păstrezi pentru examen nu intră în plan până nu se
-                                   eliberează — la adeverință sau la data examenului
-                                   trecută pe fișă, după alegerea de pe fișa elevului.
-                                   Bifa din Plan le include oricum, doar de data asta. */
-                                let H = he.includeRezerva ? 0 : Math.min(Number(he.tineDeoparte) || 0, Number(he.remaining) || 0);
-                                if (l[he.id] <= H) continue;
-                                if (he.examDate && z >= he.examDate) continue;
-                                if (!((p[`${he.id}_${ne}`] || 0) >= u[he.id]) && A(he, Ne, C, z)) iasBuni.push(he)
+                let candidati = iasCandidati(z, ne);
+                if (!candidati.length) continue;
+                let ocupate = b0(t, z).concat(v0(t.examStudents, z));
+                for (let Ne of Tf(t, z)) {
+                    if (z === B && Ne < $ || !x(z, Ne) || bf(ocupate, Ne, s)) continue;
+                    let re = ze !== "fara" && m[z] || null,
+                        /* gruparea pe care ai cerut-o: vecin cu ultimul pus în ziua asta */
+                        vecin = he => {
+                            if (ze === "harta") {
+                                /* Gruparea pe hartă măsura până la casa
+                                   elevului. Dar doi elevi pe care îi
+                                   chemi amândoi la Năvodari sunt, pentru
+                                   tine, în același loc — chiar dacă unul
+                                   stă în Corbu și altul lângă Tulcea.
+                                   Deci măsurăm între locurile de
+                                   întâlnire, ca peste tot. */
+                                let T = QA(iasLoc(re), iasLoc(he));
+                                return T != null && T <= Yw
                             }
+                            // aceeași mașină la rând, ca să n-o schimbi între ședințe
+                            return ze === "masina" ? (he.masina || "") === re : (he.area || "") === re
+                        },
+                        se = fe => {
+                            let iasBuni = candidati.filter(q2 => (!fe || vecin(q2.elev))
+                                && !C0(q2.elev, z, Ne, s) && iasPoateLa(q2.elev, Ne, C, q2.fereastra));
                             if (!iasBuni.length) return null;
                             /* Pauza dintre ședințele aceluiași elev nu se mai
                                ia din oficiu: o ceri tu, fie pe fișa elevului,
@@ -3679,64 +3806,41 @@ function uk({
                                trecere e lege, la a doua se lasă — cine poate
                                doar în zile una după alta le primește oricum.
                                Mai bine o ședință lipită decât una pierdută. */
-                            var iasOdihniti = iasBuni.filter(function (he) {
-                                var iasP = iasPauzaDorita(he);
-                                if (iasP < 2) return !0;   // n-a cerut nimeni pauză pentru el
-                                return !iasZileleLui(he).some(function (R) { return g(R, z) < iasP })
-                            });
+                            let iasOdihniti = iasBuni.filter(q2 => q2.odihnit);
                             if (iasOdihniti.length) iasBuni = iasOdihniti;
                             else {
-                                if (C) return null;
                                 /* La treapta largă se admite și o ședință
                                    lipită, dar numai pentru cine n-are nimic în
                                    săptămâna aceea: mai bine lipit decât fără.
                                    Cine are deja una așteaptă pauza cerută. */
-                                iasBuni = iasBuni.filter(function (he) {
-                                    if ((p[`${he.id}_${ne}`] || 0) === 0) return !0;
-                                    /* Are deja una săptămâna asta. Îl lipim doar
-                                       dacă nu-i mai rămâne nicio zi odihnită în
-                                       săptămână — adică poate chiar numai în
-                                       zile una după alta. Altfel așteaptă
-                                       pauza, că are unde. */
-                                    var iasP2 = iasPauzaDorita(he);
-                                    if (iasP2 < 2) return !0;
-                                    /* Lipitul e pentru cel îngrădit — cine poate
-                                       doar în anumite zile. Elevul liber toată
-                                       săptămâna are unde să aștepte pauza. */
-                                    var iasIngradit = (Array.isArray(he.availDays) && he.availDays.length
-                                        && he.availDays.length < 7)
-                                        || (he.dispZile && Object.keys(he.dispZile).length > 0)
-                                        || (he.dispDate && Object.keys(he.dispDate).length > 0);
-                                    if (!iasIngradit) return !1;
-                                    for (var iasK = 1; iasK <= 6; iasK++) {
-                                        var iasAlta = ft(pn(Ue(z), iasK));
-                                        if (ft(Gi(Ue(iasAlta))) !== ne) break;   // a ieșit din săptămână
-                                        if (!t.workDays.includes(Ue(iasAlta).getDay())) continue;
-                                        if (iasLipseste(he, iasAlta) || !Qw(he, iasAlta)) continue;
-                                        if (!iasZileleLui(he).some(function (R) { return g(R, iasAlta) < iasP2 }))
-                                            return !1   // mai are o zi bună, n-are rost să-l lipim
-                                    }
-                                    return !0
-                                });
-                                if (!iasBuni.length) return null
+                                if (C || !(iasBuni = iasBuni.filter(q2 => iasSePoateLipi(q2, z, ne))).length) return null
                             }
                             /* Dintre cei rămași, îl luăm pe cel obișnuit cu ora
                                asta. Dacă niciunul n-are un obicei aici, rămâne
                                primul — adică cel mai grăbit, după ordinea
                                dinainte. */
-                            var iasCelMaiBun = null, iasScorMax = 0;
-                            for (var iasJ = 0; iasJ < iasBuni.length; iasJ++) {
-                                var iasS2 = iasScorObisnuinta(iasOreleLui(e, iasBuni[iasJ].id), Ne);
-                                if (iasS2 > iasScorMax + 1e-9) iasScorMax = iasS2, iasCelMaiBun = iasBuni[iasJ]
-                            }
+                            let iasCelMaiBun = null, iasScorMax = 0;
+                            iasBuni.forEach(q2 => {
+                                let scor = iasScor(q2.elev, Ne);
+                                if (scor > iasScorMax + 1e-9) iasScorMax = scor, iasCelMaiBun = q2
+                            });
                             return iasScorMax >= .35 ? iasCelMaiBun : iasBuni[0]
-                        };
-                    ce = (re ? se(!0) : null) || se(!1), ce && (k.push({
+                        },
+                        ales = (re ? se(!0) : null) || se(!1);
+                    if (!ales) continue;
+                    let ce = ales.elev;
+                    k.push({
                         studentId: ce.id,
                         date: z,
                         startMin: Ne,
                         offWindow: !G(ce, Ne)
-                    }), w(z, Ne, s), f[`${ce.id}_${z}`] = !0, (c[ce.id] = c[ce.id] || []).push(z), m[z] = ze === "harta" ? ce : ze === "masina" ? ce.masina || "" : ce.area || "", p[`${ce.id}_${ne}`] = (p[`${ce.id}_${ne}`] || 0) + 1, l[ce.id]--)
+                    });
+                    w(z, Ne, s), f[`${ce.id}_${z}`] = !0, (c[ce.id] = c[ce.id] || []).push(iasNrZi(z));
+                    m[z] = ze === "harta" ? ce : ze === "masina" ? ce.masina || "" : ce.area || "";
+                    p[`${ce.id}_${ne}`] = (p[`${ce.id}_${ne}`] || 0) + 1, l[ce.id]--;
+                    // o singură ședință pe zi: restul candidaților rămân la fel
+                    candidati = candidati.filter(q2 => q2 !== ales);
+                    if (!candidati.length) break
                 }
             }
             R = pn(R, 7)
@@ -3757,11 +3861,13 @@ function uk({
         var dim = iasAncoraDimineata(t), sea = iasAncoraSeara(t),
             locPref = (t.locStart || "").trim();
         if ((!Fn(dim) && !Fn(sea)) || !k.length) return;
-        var elevul = function (id) { return i.filter(function (x) { return x.id === id })[0] };
-        /* Distanța până la o ancoră — dimineața locul de început, seara casa. */
+        var elevul = function (id) { return elevi.get(id) };
+        /* Distanța până la o ancoră — dimineața locul de început, seara casa. Se
+           ia de la locul unde îl chemi, nu de la casa lui: elevul din Corbu vine
+           la Năvodari, deci pentru drumul tău e un elev de aproape. */
         var departeDe = function (ancora, prop) {
             if (!Fn(ancora)) return 1e9;
-            var p3 = iasPunctIntalnire(elevul(prop.studentId), t);
+            var el3 = elevul(prop.studentId), p3 = el3 ? iasLoc(el3) : null;
             var d3 = p3 ? QA(ancora, p3) : null;
             return d3 == null ? 1e9 : d3
         };
@@ -3771,12 +3877,6 @@ function uk({
             if (!locPref) return !1;
             var el = elevul(prop.studentId);
             return !!el && (el.defaultLocation || "").trim() === locPref
-        };
-        var departe = function (prop) {
-            /* Distanța se ia până la locul unde îl chemi, nu până la casa lui:
-               elevul din Corbu vine la Năvodari, deci pentru drumul tău e un
-               elev de aproape. */
-            return departeDe(sea, prop)
         };
         /* Schimbul e îngăduit doar dacă amândoi pot la ora celuilalt: fereastra
            lor de disponibilitate și ședințele pe care le au deja. */
@@ -3798,7 +3898,7 @@ function uk({
             if ((t.grupare || "fara") !== "harta") return !0;
             var copie = ale.slice();
             copie[i1] = ale[i2], copie[i2] = ale[i1];
-            var pct = function (x) { return iasPunctIntalnire(elevul(x.studentId), t) };
+            var pct = function (x) { return iasLoc(elevul(x.studentId)) };
             for (var k2 = 0; k2 < copie.length - 1; k2++) {
                 var d2 = QA(pct(copie[k2]), pct(copie[k2 + 1]));
                 if (d2 != null && d2 > Yw) return !1
@@ -3816,7 +3916,6 @@ function uk({
         Object.keys(peZile).forEach(function (zi) {
             var ale = peZile[zi].sort(function (x, y) { return x.startMin - y.startMin });
             if (ale.length < 2) return;
-            var ocupate = {};
             /* Dimineața se măsoară de la locul tău de început, seara de acasă.
                Iar dacă ai un loc preferat de pornire, elevul pe care-l chemi
                chiar acolo are întâietate: n-ai nimic de condus până la el. */
@@ -3852,8 +3951,8 @@ function uk({
        mai târziu.
 
        Se mută doar în jos pe ceas și numai dacă elevul poate la ora aceea, dacă
-       nu cade pe o pauză sau pe un interval barat, și dacă nu se lipește de cea
-       dinainte. Ordinea zilei rămâne întocmai. */
+       nu cade pe o pauză, pe un interval barat sau pe un examen practic, și dacă
+       nu se lipește de cea dinainte. Ordinea zilei rămâne întocmai. */
     (function iasStrangeZiua() {
         if (!k.length) return;
         var peZi = {};
@@ -3862,14 +3961,15 @@ function uk({
             var vechi2 = e.filter(function (x) {
                     return x.date === zi && x.status !== "cancelled" && !x.otherInstructor
                 }).map(function (x) {
-                    return { start: Number(x.startMin) || 0, dur: Number(x.duration) || s, fix: !0 }
+                    return { start: Number(x.startMin) || 0, dur: or(x, t), fix: !0 }
                 }),
                 noi = peZi[zi].map(function (p2) {
                     return { start: p2.startMin, dur: s, fix: !1, prop: p2 }
                 }),
                 toate = vechi2.concat(noi).sort(function (a2, b2) { return a2.start - b2.start }),
                 orele = Tf(t, zi),
-                blocaje = b0(t, zi);
+                /* tot ce ține ora ocupată: intervale barate, pauze, examene practice */
+                ocupate = b0(t, zi).concat(v0(t.examStudents, zi));
             if (toate.length < 2) return;
             // de la coadă spre cap, ca ședințele de la urmă să se așeze întâi
             for (var idx = toate.length - 2; idx >= 0; idx--) {
@@ -3888,12 +3988,12 @@ function uk({
                    după alta, sprijinite de cea care nu se poate mișca. */
                 var limita = urm.start - cur.dur,
                     inainte = idx > 0 ? toate[idx - 1].start + toate[idx - 1].dur : -1e9,
-                    elev = i.filter(function (x) { return x.id === cur.prop.studentId })[0],
+                    elev = elevi.get(cur.prop.studentId),
                     ales = null;
                 for (var q = 0; q < orele.length; q++) {
                     var ora = orele[q];
                     if (ora <= cur.start || ora > limita || ora < inainte) continue;
-                    if (bf(blocaje, ora, cur.dur)) continue;
+                    if (bf(ocupate, ora, cur.dur)) continue;
                     if (elev && !A(elev, ora, !1, zi)) continue;
                     if (elev && C0(elev, zi, ora, cur.dur)) continue;
                     ales = ora   // ținem cea mai târzie oră care încape
@@ -3915,6 +4015,14 @@ function uk({
     }
 }
 
+/* Cele 12 steluțe de pe plăcuță, un singur desen: lista de elevi are câte o
+   plăcuță la fiecare, iar cu câte un cerc pentru fiecare steluță ele singure
+   erau un sfert din tot ce avea de ținut telefonul pe acel ecran. */
+var IAS_STELUTE = Array.from({ length: 12 }, (_, i) => {
+    let a = (i * 30 - 90) * Math.PI / 180;
+    return `M${(10.3 + 8 * Math.cos(a)).toFixed(3)} ${(12 + 8 * Math.sin(a)).toFixed(3)}a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0`
+}).join("");
+
 function dk({
     s: n
 }) {
@@ -3925,18 +4033,7 @@ function dk({
         style: {
             display: "block"
         }
-    }, Array.from({
-        length: 12
-    }).map((e, t) => {
-        let a = (t * 30 - 90) * Math.PI / 180;
-        return o.default.createElement("circle", {
-            key: t,
-            cx: 12 + 8 * Math.cos(a),
-            cy: 12 + 8 * Math.sin(a),
-            r: "1.7",
-            fill: "#ffcc00"
-        })
-    }))
+    }, o.default.createElement("path", { d: IAS_STELUTE, fill: "#ffcc00" }))
 }
 
 /* Elevul care a strâns destule ședințe poate fi trimis la sală. Legea cere zece
@@ -3982,9 +4079,7 @@ function iasAsteaptaSala(elev, sesiuni, setari) {
     if (elev.perfectionare) return 0;   // n-are sală, are permis
     if (elev.theoryExamResult === "promovat") return 0;
     if ((elev.theoryExamDate || "").trim()) return 0;
-    var facute = (sesiuni || []).filter(function (x) {
-        return x.studentId === elev.id && x.status === "completed"
-    }).length;
+    var facute = S0(sesiuni, elev.id);
     return facute >= iasPragSala(setari) ? facute : 0
 }
 
@@ -4079,7 +4174,6 @@ var Ui = {
         e.fillStyle = "#f0a01c", e.fillRect(0, 0, n.width, n.height), e.strokeStyle = "#7a4a05", e.lineWidth = 6, e.strokeRect(3, 3, n.width - 6, n.height - 6);
         let t = Ui.textLung,
             a = Ui.textInalt,
-            r = (n.width - t) / 2,
             i = (n.height - a) / 2;
         e.fillStyle = "#12161d", e.textAlign = "center", e.textBaseline = "middle";
         let s = a;
@@ -4135,79 +4229,7 @@ var mk = () => {
         let e = n.getContext("2d"),
             t = e.createRadialGradient(64, 64, 4, 64, 64, 62);
         return t.addColorStop(0, "rgba(0,0,0,0.78)"), t.addColorStop(.55, "rgba(0,0,0,0.34)"), t.addColorStop(1, "rgba(0,0,0,0)"), e.fillStyle = t, e.fillRect(0, 0, 128, 128), new Xr(n)
-    },
-    gk = .055;
-
-function xk() {
-    let n = new on;
-    n.moveTo(-1.76, .28), n.lineTo(1.56, .28), n.quadraticCurveTo(1.78, .3, 1.82, .48), n.quadraticCurveTo(1.84, .68, 1.62, .78), n.lineTo(1.26, .82), n.quadraticCurveTo(.98, .84, .72, .92), n.lineTo(-.98, 1.02), n.quadraticCurveTo(-1.42, 1.02, -1.67, .86), n.quadraticCurveTo(-1.82, .72, -1.84, .48), n.quadraticCurveTo(-1.84, .34, -1.76, .28);
-    let e = new Pn(n, {
-        depth: 1.42,
-        bevelEnabled: !0,
-        bevelThickness: .07,
-        bevelSize: gk,
-        bevelSegments: 6,
-        curveSegments: 40,
-        steps: 1
-    });
-    return e.translate(0, 0, -.71), e
-}
-
-function vk() {
-    let n = new on;
-    n.moveTo(-1.18, .91), n.lineTo(-.94, 1.13), n.quadraticCurveTo(-.66, 1.55, -.2, 1.62), n.lineTo(.42, 1.58), n.quadraticCurveTo(.76, 1.53, 1.03, 1.18), n.lineTo(1.22, .91), n.lineTo(-1.18, .91);
-    let e = new Pn(n, {
-        depth: 1.2,
-        bevelEnabled: !0,
-        bevelThickness: .035,
-        bevelSize: .035,
-        bevelSegments: 4,
-        curveSegments: 32,
-        steps: 1
-    });
-    return e.translate(0, 0, -.6), e
-}
-
-function yk() {
-    let n = new on;
-    return n.moveTo(-1.03, 0), n.lineTo(-.76, .38), n.quadraticCurveTo(-.58, .58, -.28, .62), n.lineTo(.27, .59), n.quadraticCurveTo(.56, .55, .79, .3), n.lineTo(1.02, 0), n.lineTo(-1.03, 0), new Pn(n, {
-        depth: .028,
-        bevelEnabled: !0,
-        bevelThickness: .012,
-        bevelSize: .012,
-        bevelSegments: 2,
-        curveSegments: 14,
-        steps: 1
-    })
-}
-
-function Kw() {
-    let a = new on,
-        r = -.92 / 2,
-        i = -1 / 2;
-    a.moveTo(r + .16, i), a.lineTo(r + .92 - .16, i), a.quadraticCurveTo(r + .92, i, r + .92, i + .16), a.lineTo(r + .92, i + 1 - .16), a.quadraticCurveTo(r + .92, i + 1, r + .92 - .16, i + 1), a.lineTo(r + .16, i + 1), a.quadraticCurveTo(r, i + 1, r, i + 1 - .16), a.lineTo(r, i + .16), a.quadraticCurveTo(r, i, r + .16, i);
-    let s = new Pn(a, {
-        depth: .05,
-        bevelEnabled: !0,
-        bevelThickness: .025,
-        bevelSize: .025,
-        bevelSegments: 3,
-        curveSegments: 10,
-        steps: 1
-    });
-    return s.rotateX(-Math.PI / 2), s
-}
-
-function ww() {
-    let n = new on;
-    n.moveTo(0, .115), n.lineTo(.075, 0), n.lineTo(0, -.115), n.lineTo(-.075, 0), n.lineTo(0, .115);
-    let e = new Pn(n, {
-        depth: .03,
-        bevelEnabled: !1,
-        steps: 1
-    });
-    return e.rotateY(Math.PI / 2), e
-}
+    };
 
 function za(n) {
     let e = (t, a) => new Yr(t, t, a, 24);
@@ -4243,319 +4265,6 @@ function za(n) {
             let f = new Le(new Ge(a, r, i), s);
             return f.position.set(l, u, d), t.add(f), f
         }
-    }
-}
-
-function bk(n) {
-    let e = [],
-        t = new xt,
-        a = (y, _, b, M, S) => {
-            let k = new Le(y, _);
-            return k.position.set(b, M, S), t.add(k), k
-        };
-    t.add(new Le(xk(), n.paint)), t.add(new Le(vk(), n.glassM));
-    let r = yk();
-    [.648, -.676].forEach(y => a(r, n.sideGlassM, -.02, .99, y)), [.664, -.664].forEach(y => a(new Ge(1.84, .026, .016), n.chromeM, -.04, 1.05, y));
-    let i = new Le(Kw(), n.paint);
-    i.position.set(.06, 1.632, 0), t.add(i);
-    let s = new Js(.45, .055, 8, 20, Math.PI);
-    [
-        [1.04, 1],
-        [1.04, -1],
-        [-1.06, 1],
-        [-1.06, -1]
-    ].forEach(([y, _]) => {
-        a(s, n.darkM, y, .37, _ * .772)
-    }), a(new Ge(2.6, .05, 1.5), n.amberM, -.06, .79, 0), a(new Ge(2.86, .12, 1.47), n.darkM, -.05, .335, 0), a(new Ge(.05, .15, .8), n.darkM, 1.808, .88, 0), a(new Ge(.05, .1, .62), n.darkM, 1.845, .62, 0), a(new Ge(.06, .045, .8), n.darkM, 1.862, .5, 0), a(ww(), n.chromeM, 1.842, .88, 0), [.44, -.44].forEach(y => {
-        a(new Ge(.07, .15, .38), n.darkM, 1.798, .97, y), a(new Ge(.05, .115, .33), n.headM, 1.836, .97, y), a(new Ge(.03, .022, .3), n.ledM, 1.856, 1.028, y), a(new Ge(.03, .075, .024), n.ledM, 1.856, .985, y + (y > 0 ? .146 : -.146)), a(new Ge(.035, .05, .14), n.darkM, 1.858, .6, y + (y > 0 ? .06 : -.06))
-    }), [.6, -.6].forEach(y => {
-        a(new Ge(.07, .3, .13), n.darkM, -1.775, .86, y), a(new Ge(.045, .26, .1), n.tailM, -1.805, .86, y)
-    }), a(new Ge(.05, .05, .34), n.tailM, -1.8, 1.04, 0), a(new Ge(.09, .05, .9), n.darkM, -1.7, 1.1, 0), a(ww(), n.chromeM, -1.812, .72, 0), [.66, -.66].forEach(y => {
-        let _ = a(new Ge(.17, .06, .11), n.darkM, .53, 1.17, y);
-        _.rotation.x = y > 0 ? .12 : -.12, a(new Ge(.05, .032, .17), n.chromeM, .39, 1.11, y)
-    }), [.795, -.795].forEach(y => {
-        a(new Ge(.14, .035, .03), n.chromeM, .58, .9, y)
-    }), [.672, -.672].forEach(y => {
-        a(new Ge(.05, .1, .03), n.chromeM, -.88, 1.22, y)
-    });
-    let l = .9286,
-        u = y => y / 1e3 * l,
-        d = u(Ui.lat),
-        f = u(Ui.inalt),
-        p = u(Ui.lung);
-    [.13, -.13].forEach(y => a(new Ge(.26, .04, .05), n.darkM, .06, 1.732, y));
-    let c = new Le(new Ge(d, f, p), [n.signM, n.signM, n.amberM, n.amberM, n.amberM, n.amberM]);
-    c.position.set(.06, 1.752 + f / 2, 0), t.add(c);
-    let m = new Ge(.035, .115, .52),
-        g = new Le(m, [n.plateM, n.darkM, n.darkM, n.darkM, n.darkM, n.darkM]);
-    g.position.set(1.878, .44, 0), t.add(g);
-    let v = new Le(m, [n.darkM, n.plateM, n.darkM, n.darkM, n.darkM, n.darkM]);
-    v.position.set(-1.872, .5, 0), t.add(v);
-    let w = new Yr(.37, .37, .26, 26),
-        x = new Yr(.215, .215, .28, 20),
-        h = new Ge(.115, .055, .29);
-    return [
-        [1.04, .7],
-        [1.04, -.7],
-        [-1.06, .7],
-        [-1.06, -.7]
-    ].forEach(([y, _]) => {
-        let b = new xt,
-            M = new Le(w, n.tyreM);
-        M.rotation.x = Math.PI / 2;
-        let S = new Le(x, n.hubM);
-        S.rotation.x = Math.PI / 2, b.add(M), b.add(S);
-        for (let k = 0; k < 5; k++) {
-            let E = new Le(h, n.tyreM),
-                B = k / 5 * Math.PI * 2;
-            E.position.set(Math.cos(B) * .115, Math.sin(B) * .115, 0), E.rotation.z = B, E.rotation.x = Math.PI / 2, b.add(E), e.push(E)
-        }
-        b.position.set(y, .37, _), t.add(b), e.push(M, S)
-    }), {
-        grup: t,
-        roti: e,
-        lungime: 3.9,
-        inaltime: 1.9
-    }
-}
-
-function Ba(n, e, t) {
-    let a = new on;
-    a.moveTo(n[0][0], n[0][1]);
-    for (let s = 1; s < n.length; s++) {
-        let l = n[s];
-        l.length === 4 ? a.quadraticCurveTo(l[0], l[1], l[2], l[3]) : a.lineTo(l[0], l[1])
-    }
-    let r = t ?? .05,
-        i = new Pn(a, {
-            depth: e,
-            bevelEnabled: r > 0,
-            bevelThickness: r,
-            bevelSize: r,
-            bevelSegments: 4,
-            curveSegments: 20,
-            steps: 1
-        });
-    return i.translate(0, 0, -e / 2), i
-}
-
-function wk(n) {
-    let e = [],
-        t = new xt,
-        a = za(n);
-    t.add(new Le(Ba([
-        [-2.1, .28],
-        [1.7, .28],
-        [1.94, .3, 1.96, .54],
-        [1.96, .74, 1.8, .82],
-        [1.4, .9, 1.02, .96],
-        [-1.3, 1],
-        [-1.92, 1, -2.1, .88],
-        [-2.2, .74, -2.2, .5],
-        [-2.18, .3, -2.1, .28]
-    ], 1.44, .06), n.paint)), t.add(new Le(Ba([
-        [-1.12, .94],
-        [-.92, 1.2, -.52, 1.3],
-        [.28, 1.3],
-        [.72, 1.26, .98, .94],
-        [-1.12, .94]
-    ], 1.24, .03), n.glassM));
-    let r = new Le(Kw(), n.paint);
-    return r.position.set(-.1, 1.315, 0), t.add(r), [1.14, -1.14].forEach(i => [1, -1].forEach(s => {
-        let l = new Le(new Js(.45, .055, 8, 20, Math.PI), n.darkM);
-        l.position.set(i, .37, s * .75), t.add(l)
-    })), a.cutie(t, 2.7, .05, 1.42, n.amberM, -.06, .79, 0), a.cutie(t, .05, .15, .82, n.darkM, 1.94, .86, 0), [.44, -.44].forEach(i => {
-        a.cutie(t, .06, .13, .36, n.darkM, 1.93, .94, i), a.cutie(t, .045, .1, .31, n.headM, 1.962, .94, i), a.cutie(t, .03, .02, .28, n.ledM, 1.975, .995, i)
-    }), [.55, -.55].forEach(i => {
-        a.cutie(t, .06, .14, .34, n.darkM, -2.14, .86, i), a.cutie(t, .04, .11, .3, n.tailM, -2.17, .86, i)
-    }), a.placuta(t, 1.985, .44, 0, !1), a.placuta(t, -2.19, .5, 0, !0), a.caseta(t, -.1, 1.4, 0), [
-        [1.14, .72],
-        [1.14, -.72],
-        [-1.14, .72],
-        [-1.14, -.72]
-    ].forEach(([i, s]) => a.roata(t, e, i, .37, s, .37, .26)), {
-        grup: t,
-        roti: e,
-        lungime: 4.4,
-        categorie: "B"
-    }
-}
-
-function Sk(n) {
-    let e = [],
-        t = new xt,
-        a = za(n);
-    t.add(new Le(Ba([
-        [-2.16, .28],
-        [1.7, .28],
-        [1.94, .3, 1.96, .54],
-        [1.96, .74, 1.8, .82],
-        [1.4, .9, 1.02, .96],
-        [-1.6, 1.02],
-        [-2.1, 1.02, -2.22, .9],
-        [-2.3, .76, -2.28, .5],
-        [-2.26, .3, -2.16, .28]
-    ], 1.46, .06), n.paint)), t.add(new Le(Ba([
-        [-2.14, .96],
-        [-2.16, 1.34, -2.04, 1.4],
-        [-.3, 1.44],
-        [.34, 1.4, .98, .96],
-        [-2.14, .96]
-    ], 1.26, .03), n.glassM));
-    let r = new Le(new Ge(2.1, .06, 1.08), n.paint);
-    return r.position.set(-.9, 1.455, 0), t.add(r), [1.16, -1.24].forEach(i => [1, -1].forEach(s => {
-        let l = new Le(new Js(.45, .055, 8, 20, Math.PI), n.darkM);
-        l.position.set(i, .37, s * .76), t.add(l)
-    })), [.5, -.5].forEach(i => a.cutie(t, 1.9, .05, .06, n.darkM, -.9, 1.51, i)), a.cutie(t, 2.9, .05, 1.44, n.amberM, -.1, .79, 0), a.cutie(t, .05, .15, .82, n.darkM, 1.94, .86, 0), [.44, -.44].forEach(i => {
-        a.cutie(t, .06, .13, .36, n.darkM, 1.93, .94, i), a.cutie(t, .045, .1, .31, n.headM, 1.962, .94, i), a.cutie(t, .03, .02, .28, n.ledM, 1.975, .995, i)
-    }), [.58, -.58].forEach(i => {
-        a.cutie(t, .07, .32, .13, n.darkM, -2.24, .9, i), a.cutie(t, .045, .28, .1, n.tailM, -2.27, .9, i)
-    }), a.placuta(t, 1.985, .44, 0, !1), a.placuta(t, -2.28, .52, 0, !0), a.caseta(t, -.3, 1.49, 0), [
-        [1.16, .73],
-        [1.16, -.73],
-        [-1.24, .73],
-        [-1.24, -.73]
-    ].forEach(([i, s]) => a.roata(t, e, i, .37, s, .37, .26)), {
-        grup: t,
-        roti: e,
-        lungime: 4.6,
-        categorie: "B"
-    }
-}
-
-function Mk(n) {
-    let e = [],
-        t = new xt,
-        a = za(n);
-    t.add(new Le(Ba([
-        [-1.2, .26],
-        [1.06, .26],
-        [1.24, .28, 1.26, .48],
-        [1.26, .64, 1.1, .72],
-        [.72, .78, .44, .82],
-        [-.86, .86],
-        [-1.2, .86, -1.3, .72],
-        [-1.36, .58, -1.34, .38],
-        [-1.32, .27, -1.2, .26]
-    ], 1.16, .05), n.paint)), t.add(new Le(Ba([
-        [-1.02, .8],
-        [-.92, 1.16, -.6, 1.24],
-        [.1, 1.24],
-        [.42, 1.18, .62, .8],
-        [-1.02, .8]
-    ], 1.02, .03), n.glassM));
-    let r = new Le(new Ge(.86, .05, .88), n.paint);
-    return r.position.set(-.28, 1.255, 0), t.add(r), a.cutie(t, 1.7, .04, 1.14, n.amberM, -.1, .66, 0), a.cutie(t, .05, .12, .6, n.darkM, 1.24, .6, 0), [.32, -.32].forEach(i => {
-        a.cutie(t, .05, .11, .24, n.darkM, 1.22, .66, i), a.cutie(t, .04, .085, .2, n.headM, 1.25, .66, i)
-    }), [.4, -.4].forEach(i => a.cutie(t, .045, .16, .1, n.tailM, -1.34, .72, i)), a.placuta(t, 1.27, .36, 0, !1), a.placuta(t, -1.35, .42, 0, !0), a.caseta(t, -.28, 1.29, 0), [
-        [.74, .58],
-        [.74, -.58],
-        [-.78, .58],
-        [-.78, -.58]
-    ].forEach(([i, s]) => a.roata(t, e, i, .28, s, .28, .2)), {
-        grup: t,
-        roti: e,
-        lungime: 2.7,
-        categorie: "B1"
-    }
-}
-
-function Sw(n, e) {
-    let t = [],
-        a = new xt,
-        r = za(n);
-    a.add(new Le(Ba([
-        [-.62, .62],
-        [-.1, .7],
-        [.34, .86, .62, .88],
-        [.74, .86, .78, .74],
-        [.72, .62, .4, .58],
-        [-.2, .54],
-        [-.62, .56],
-        [-.62, .62]
-    ], .3, .04), n.paint)), r.cutie(a, .5, .1, .26, n.darkM, -.46, .74, 0), r.cutie(a, .18, .3, .22, n.darkM, .12, .42, 0), r.cutie(a, .06, .44, .06, n.darkM, .74, .44, 0), r.cutie(a, .05, .34, .06, n.darkM, -.7, .44, 0), r.cutie(a, .07, .05, .6, n.darkM, .7, 1, 0), r.cutie(a, .1, .16, .18, n.headM, .82, .86, 0), r.cutie(a, .06, .09, .14, n.tailM, -.86, .78, 0), r.cutie(a, .3, .05, .34, n.darkM, -.78, .9, 0);
-    let i = .9286,
-        s = u => u / 1e3 * i,
-        l = new Le(new Ge(s(300), s(100), s(340)), [n.signM, n.signM, n.amberM, n.amberM, n.amberM, n.amberM]);
-    if (l.position.set(-.78, .98, 0), a.add(l), r.placuta(a, -.9, .62, 0, !0), r.roata(a, t, .76, .34, 0, .34, .14), r.roata(a, t, -.72, .34, 0, .34, .16), e) {
-        let u = new xt;
-        u.add(new Le(Ba([
-            [-.6, .3],
-            [.44, .3],
-            [.62, .34, .62, .52],
-            [.6, .66, .36, .7],
-            [-.3, .72],
-            [-.6, .7, -.66, .56],
-            [-.68, .42, -.6, .3]
-        ], .56, .05), n.paint)), r.cutie(u, .5, .06, .5, n.darkM, -.14, .72, 0), r.cutie(u, .05, .08, .12, n.tailM, -.7, .58, 0), r.roata(u, t, -.1, .28, .34, .28, .14), [.34, -.3].forEach(d => r.cutie(u, .06, .05, .44, n.darkM, d, .5, -.42)), u.position.set(.02, 0, -.66), a.add(u)
-    }
-    return {
-        grup: a,
-        roti: t,
-        lungime: e ? 2.2 : 2,
-        categorie: "A"
-    }
-}
-
-function _k(n) {
-    let e = [],
-        t = new xt,
-        a = za(n);
-    return t.add(new Le(Ba([
-        [-1, .55],
-        [1.42, .55],
-        [1.56, .58, 1.58, .78],
-        [1.58, 1.2],
-        [1.52, 2.28],
-        [1.4, 2.46, 1.1, 2.5],
-        [-.9, 2.5],
-        [-1, 2.44],
-        [-1, .55]
-    ], 2.3, .07), n.paint)), a.cutie(t, .06, .82, 2.06, n.glassM, 1.53, 1.92, 0), [1.14, -1.14].forEach(r => a.cutie(t, 1.1, .66, .05, n.glassM, .8, 1.86, r)), a.cutie(t, .3, 1.3, 2.36, n.darkM, -1.05, 1.6, 0), a.cutie(t, 1.1, .16, 2.2, n.darkM, .3, .5, 0), a.cutie(t, .6, .1, 1, n.darkM, -1.3, 1.05, 0), a.cutie(t, .12, .3, 2.3, n.darkM, 1.6, .8, 0), a.cutie(t, .08, .34, 1.3, n.darkM, 1.58, 1.3, 0), [.78, -.78].forEach(r => {
-        a.cutie(t, .09, .26, .46, n.darkM, 1.575, .92, r), a.cutie(t, .05, .2, .4, n.headM, 1.62, .92, r)
-    }), [1.02, -1.02].forEach(r => {
-        a.cutie(t, .16, .6, .1, n.darkM, 1.28, 2, r), a.cutie(t, .06, .5, .06, n.darkM, 1.34, 2, r)
-    }), a.cutie(t, .24, .9, .24, n.chromeM, -.9, 1.05, 1.14), a.placuta(t, 1.66, .66, 0, !1), a.caseta(t, .2, 2.52, 0), [
-        [1.1, 1.02],
-        [1.1, -1.02],
-        [-.7, 1.02],
-        [-.7, -1.02],
-        [-1.2, 1.02],
-        [-1.2, -1.02]
-    ].forEach(([r, i]) => a.roata(t, e, r, .55, i, .55, .34)), {
-        grup: t,
-        roti: e,
-        lungime: 3.4,
-        categorie: "C"
-    }
-}
-
-function eS(n) {
-    let e = [],
-        t = new xt,
-        a = za(n);
-    return t.add(new Le(Ba([
-        [-4.2, .5],
-        [4.1, .5],
-        [4.32, .54, 4.34, .78],
-        [4.34, 2.7],
-        [4.2, 2.92, 3.9, 2.94],
-        [-3.9, 2.94],
-        [-4.24, 2.9, -4.32, 2.66],
-        [-4.34, .8, -4.3, .6],
-        [-4.28, .5, -4.2, .5]
-    ], 2.44, .08), n.paint)), a.cutie(t, .07, 1.2, 2.24, n.glassM, 4.33, 2.1, 0), a.cutie(t, .07, 1, 2.24, n.glassM, -4.33, 2.1, 0), [1.22, -1.22].forEach(r => a.cutie(t, 7.4, .94, .05, n.glassM, -.1, 2.14, r)), a.cutie(t, 8.6, .1, 2.4, n.amberM, -.05, 1.42, 0), a.cutie(t, 8.7, .24, 2.36, n.darkM, -.05, .6, 0), [.8, -.8].forEach(r => {
-        a.cutie(t, .09, .26, .44, n.darkM, 4.34, 1, r), a.cutie(t, .05, .2, .38, n.headM, 4.38, 1, r)
-    }), [.86, -.86].forEach(r => a.cutie(t, .06, .3, .24, n.tailM, -4.36, 1.1, r)), a.placuta(t, 4.4, .74, 0, !1), a.caseta(t, .2, 2.96, 0), [
-        [2.9, 1.1],
-        [2.9, -1.1],
-        [-2.4, 1.1],
-        [-2.4, -1.1]
-    ].forEach(([r, i]) => a.roata(t, e, r, .52, i, .52, .3)), {
-        grup: t,
-        roti: e,
-        lungime: 8.8,
-        categorie: "D"
     }
 }
 
@@ -4673,7 +4382,7 @@ var IAS_CULORI = [
 
 function iasVehiculDinFisier(fisier, lungime, latime, inaltimeCaseta) {
     return function (mats, culoare) {
-        var grup = new xt(), roti = [];
+        var grup = new xt(), roti = [], vehicul = { grup: grup, roti: roti, lungime: lungime, latime: latime, lipseste: !1 };
         var Geometrie = Object.getPrototypeOf(Ge.prototype).constructor;
         var Atribut = new Ge(1, 1, 1).attributes.position.constructor;
         var Material = Object.getPrototypeOf($l.prototype).constructor;
@@ -4731,9 +4440,9 @@ function iasVehiculDinFisier(fisier, lungime, latime, inaltimeCaseta) {
                 });
                 za(mats).caseta(grup, 0, inaltimeCaseta, 0);
             })
-            .catch(function () { /* fișierul lipsește din depozit */ });
+            .catch(function () { vehicul.lipseste = !0 /* fișierul lipsește din depozit sau nu e semnal */ });
 
-        return { grup: grup, roti: roti, lungime: lungime, latime: latime };
+        return vehicul;
     };
 }
 
@@ -4772,6 +4481,333 @@ var Zn = {
         }
     };
 
+/* ============ SCENA CU MAȘINA ============
+   Se construiește o singură dată și se păstrează cât e deschisă aplicația. Înainte
+   se făcea din nou la fiecare întoarcere pe Acasă — alt context grafic, alt model
+   descărcat, alte umbre pregătite —, iar pe telefon asta era pauza de la revenire.
+   Acum aceeași scenă se pune la loc în antet. Cât nu se vede (altă filă, antetul
+   derulat în sus) nu desenează nimic, ca să nu ceară din baterie. Se reface doar
+   dacă schimbi mașina, remorca sau culoarea. */
+var iasScenaTinuta = null;
+
+function iasConstruiesteScena(cheie, vehicul, remorca, culoare) {
+    let g = new Zs,
+        m = null,
+        v = 340,
+        w = 140,
+        x = new Ft(30, v / w, .1, 120),
+        h = Zn[vehicul] || Zn.hatchback,
+        y = h0[remorca],
+        _ = y && y.categorii.includes(h.categorie),
+        b = 4.2 + (_ ? 3.4 : 0),
+        M = Math.max(1, b / 4.2);
+    /* Pe un ecran îngust unghiul orizontal al camerei se strânge, iar
+       mașina — care e lungă — iese din cadru pe la boturi. Dăm camera
+       înapoi cât trebuie ca să încapă, proporțional cu cât e de îngust
+       ecranul. Pe ecran lat nu se schimbă nimic. */
+    let iasIncape = (lat, inalt) => {
+        let asp = (lat || 1) / (inalt || 1);
+        /* 1,10 e distanța de la care mașina încape întreagă la orice
+           raport de ecran — chiar și pe cel lat, unde înainte îi ieșea
+           un colț. Pe ecranele înguste dăm mai mult înapoi, fiindcă
+           acolo unghiul orizontal e cel care strânge. */
+        return Math.max(1.1, asp >= 2.4 ? 1 : Math.min(1.6, 2.4 / Math.max(.9, asp)))
+    };
+    let iasAsaza = (lat, inalt) => {
+        let D = M * iasIncape(lat, inalt);
+        x.position.set(4.6 * D, 1.85 * Math.pow(D, .75), 4.2 * D),
+        x.lookAt(-.5 * (D - 1), .82 * Math.pow(D, .55), 0)
+    };
+    iasAsaza(v, w), m = new Qe({
+        antialias: !0,
+        alpha: !0
+    }), m.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)), m.setSize(v, w), m.outputEncoding = Aa, uf !== void 0 && (m.toneMapping = uf, m.toneMappingExposure = 1.05), m.domElement.style.display = "block", m.debug.checkShaderErrors = !1, g.fog = new Hl(7325682, 10, 28);
+    let S = new Zl(16777215, 3359061, 1);
+    g.add(S);
+    let k = new io(16777215, 1.5);
+    k.position.set(5, 7, 4), g.add(k);
+    let E = new io(12572927, .5);
+    E.position.set(-6, 3, -4), g.add(E);
+    let B = new Ql(16773824, 0, 26, .55, .75, 1.1);
+    B.position.set(1.7, .72, 0);
+    let $ = new Xe;
+    $.position.set(16, -.6, 0), g.add($), B.target = $;
+    let G = new bt({
+            color: 4016989,
+            roughness: .82,
+            metalness: .12,
+            envMapIntensity: .35
+        }),
+        A = new Le(new ki(90, 11), G);
+    A.rotation.x = -Math.PI / 2, g.add(A);
+    let O = new bt({
+        color: 15265526,
+        roughness: .85
+    });
+    [-3.1, 2.4].forEach(ke => {
+        let Ie = new Le(new Ge(90, .02, .11), O);
+        Ie.position.set(0, .012, ke), g.add(Ie)
+    });
+    let N = [],
+        C = new Ge(1.25, .02, .13),
+        W = new bt({
+            color: 16102180,
+            roughness: .75
+        });
+    for (let ke = 0; ke < 20; ke++) {
+        let Ie = new Le(C, W);
+        Ie.position.set(-26 + ke * 2.6, .013, -1.65), g.add(Ie), N.push(Ie)
+    }
+    let X = new bt({
+            color: 16347926,
+            roughness: .6
+        }),
+        R = new bt({
+            color: 16317180,
+            roughness: .6
+        }),
+        K = new Yr(.05, .19, .42, 14),
+        ne = new Yr(.125, .145, .09, 14);
+    for (let ke = 0; ke < 6; ke++) {
+        let Ie = new xt,
+            Lt = new Le(K, X);
+        Lt.position.y = .21;
+        let ut = new Le(ne, R);
+        ut.position.y = .24;
+        let qt = new Le(new Ge(.34, .04, .34), X);
+        qt.position.y = .02, Ie.add(Lt), Ie.add(ut), Ie.add(qt), Ie.position.set(-26 + ke * (52 / 6), 0, 3.1), g.add(Ie), N.push(Ie)
+    }
+    let Y = hk("#cfe4f7", "#8fb4d6", "#3b4553"),
+        J = Y;
+    try {
+        let ke = new rf(m);
+        J = ke.fromCubemap(Y).texture, ke.dispose()
+    } catch {}
+    g.environment = J;
+    let z = new $l({
+            color: 12371409,
+            roughness: .3,
+            metalness: .78,
+            clearcoat: .92,
+            clearcoatRoughness: .05,
+            envMap: J,
+            envMapIntensity: 1.25
+        }),
+        q = new bt({
+            color: 16096779,
+            roughness: .35,
+            metalness: .3
+        }),
+        de = new bt({
+            color: 2238511,
+            roughness: .62,
+            metalness: .2,
+            envMap: J,
+            envMapIntensity: .5
+        }),
+        ge = new bt({
+            color: 1977408,
+            roughness: .06,
+            metalness: .65,
+            envMap: J,
+            envMapIntensity: 1.35
+        }),
+        ye = new bt({
+            color: 1779520,
+            roughness: .06,
+            metalness: .6,
+            envMap: J,
+            envMapIntensity: 1.3,
+            transparent: !0,
+            opacity: .9
+        }),
+        Ne = new bt({
+            color: 1316895,
+            roughness: .95
+        }),
+        ce = new bt({
+            color: 12897494,
+            roughness: .24,
+            metalness: .92,
+            envMap: J,
+            envMapIntensity: 1.1
+        }),
+        ze = new bt({
+            color: 14673904,
+            roughness: .1,
+            metalness: 1,
+            envMap: J,
+            envMapIntensity: 1.5
+        }),
+        re = new bt({
+            color: 16775389,
+            emissive: 16774064,
+            emissiveIntensity: .2,
+            roughness: .18
+        }),
+        se = new bt({
+            color: 16777215,
+            emissive: 16643800,
+            emissiveIntensity: .9,
+            roughness: .08
+        }),
+        fe = new bt({
+            color: 9378330,
+            emissive: 15680580,
+            emissiveIntensity: .3,
+            roughness: .28
+        }),
+        he = ck();
+    try {
+        he.anisotropy = m.capabilities.getMaxAnisotropy()
+    } catch {}
+    let H = new bt({
+            map: he,
+            emissiveMap: he,
+            emissive: 16777215,
+            emissiveIntensity: 0,
+            roughness: .5
+        }),
+        L = fk(),
+        T = new bt({
+            map: L,
+            roughness: .5
+        }),
+        j = {
+            paint: z,
+            amberM: q,
+            darkM: de,
+            glassM: ge,
+            sideGlassM: ye,
+            tyreM: Ne,
+            hubM: ce,
+            chromeM: ze,
+            headM: re,
+            ledM: se,
+            tailM: fe,
+            signM: H,
+            plateM: T
+        },
+        pe = h.build(j, iasCod(culoare)),
+        we = pe.grup,
+        Re = pe.roti;
+    if (_) {
+        let ke = y.build(j);
+        ke.grup.position.x = -(pe.lungime / 2) - ke.lungime / 2 - .35, we.add(ke.grup), ke.roti.forEach(Lt => Re.push(Lt));
+        let Ie = new Le(new Ge(.7, .06, .08), de);
+        Ie.position.set(-(pe.lungime / 2) - .18, .42, 0), we.add(Ie)
+    }
+    we.add(B), g.add(we);
+    let U = new Le(new ki(4.4 * M, 2.3 * Math.min(M, 1.5)), new $r({
+        map: mk(),
+        transparent: !0,
+        opacity: .55,
+        depthWrite: !1
+    }));
+    U.rotation.x = -Math.PI / 2, U.position.y = .016, g.add(U);
+    let me = pk(),
+        ve = (ke, Ie, Lt, ut) => {
+            let qt = new Le(new ki(ke, Ie), new $r({
+                map: me,
+                color: ut,
+                transparent: !0,
+                opacity: 0,
+                depthWrite: !1,
+                blending: Cc
+            }));
+            return qt.rotation.x = -Math.PI / 2, qt.position.set(Lt, .02, 0), g.add(qt), qt
+        },
+        /* O singură baltă de lumină, croită după mașina de pe ecran:
+           lată cât deschiderea farurilor ei, lungă cât fâșia de asfalt
+           care se vede în fața botului, și lipită de bară. */
+        latimeMasina = pe.latime || (pe.lungime * 0.44),
+        lungimeFascicul = pe.lungime * .33,
+        Ee = ve(latimeMasina * 2.6, lungimeFascicul, pe.lungime / 2 + lungimeFascicul / 2 - .15, 16773312),
+        ae = ve(1.9, 1.8, -2.8, 16726832);
+    /* Tăria luminii, ținută deoparte: perioada zilei o stabilește, iar
+       bucla de desenare o pâlpâie ușor în jurul ei. */
+    let iasLumina = 0;
+    Ee.rotation.z = -Math.PI / 2, ae.rotation.z = Math.PI / 2;
+    let faza = ke => {
+        let Ie = hw[ke] || hw.day;
+        S.color.setHex(Ie.hemiSky), S.groundColor.setHex(Ie.hemiGround), S.intensity = Ie.hemiI, k.color.setHex(Ie.dir), k.intensity = Ie.dirI, E.intensity = ke === "night" ? .28 : .5, B.intensity = 0, re.emissiveIntensity = Ie.head, se.emissiveIntensity = .2 + Ie.head * .5, fe.emissiveIntensity = Ie.tail, H.emissiveIntensity = Ie.glow;
+        let Lt = Math.min(1, Ie.spot / 1.7);
+        iasLumina = Lt * .9, Ee.material.opacity = iasLumina, ae.material.opacity = iasLumina * .33, G.color.setHex(Ie.road), g.fog.color.setHex(Ie.fog);
+        let ut = ke === "night" ? .35 : ke === "day" ? 1.15 : .7;
+        z.envMapIntensity = ut, ze.envMapIntensity = ut * 1.3, ge.envMapIntensity = ut * 1.2, ye.envMapIntensity = ut * 1.2, ce.envMapIntensity = ut, de.envMapIntensity = ut * .45
+    };
+    let Oe = new D(0, 1, 0),
+        $e = new af,
+        st = 7.5,
+        cadru = 0,
+        loc = null,
+        seVede = !0,
+        urmaresteMarimea = null,
+        urmaresteVederea = null,
+        hn = () => {
+            cadru = requestAnimationFrame(hn);
+            let ke = Math.min($e.getDelta(), .05);
+            if (document.hidden) return;
+            let Ie = $e.getElapsedTime();
+            for (let ut = 0; ut < N.length; ut++) {
+                let qt = N[ut];
+                qt.position.x -= st * ke, qt.position.x < -26 && (qt.position.x += 52)
+            }
+            let Lt = st / .37 * ke;
+            for (let ut = 0; ut < Re.length; ut++) Re[ut].rotateOnAxis(Oe, Lt);
+            we.position.y = Math.sin(Ie * 8.5) * .012, we.position.z = Math.sin(Ie * .7) * .09, we.rotation.z = Math.sin(Ie * 3.1) * .011, we.rotation.y = Math.sin(Ie * .9) * .02, U.position.z = we.position.z;
+
+            /* Balta de lumină ține pasul cu mașina. Farurile sunt prinse
+               de ea, deci când mașina se leagănă pe drum, lumina se
+               leagănă odată cu ea: alunecă în lateral cât alunecă și
+               botul, și se rotește cu cât se întoarce el.
+
+               Rămâne însă lipită de asfalt — nu urcă și nu coboară cu
+               suspensia, fiindcă lumina cade pe drum, nu plutește. */
+            Ee.position.z = we.position.z, Ee.rotation.y = -we.rotation.y;
+            ae.position.z = we.position.z, ae.rotation.y = -we.rotation.y;
+            /* Și pâlpâie puțin, în ritmul legănării: un fascicul viu, nu
+               o pată desenată pe jos. */
+            Ee.material.opacity = iasLumina * (.9 + Math.sin(Ie * 8.5) * .07);
+            ae.material.opacity = iasLumina * .33 * (.9 + Math.sin(Ie * 8.5) * .07);
+
+            m.render(g, x)
+        },
+        opreste = () => { cancelAnimationFrame(cadru), cadru = 0 },
+        porneste = () => { cadru || !loc || !seVede || hn() },
+        masoara = () => {
+            let ke = loc ? loc.clientWidth : 0,
+                Ie = loc ? loc.clientHeight : 0;
+            !ke || !Ie || (iasAsaza(ke, Ie), x.aspect = ke / Ie, x.updateProjectionMatrix(), m.setSize(ke, Ie))
+        },
+        scena = {
+            cheie: cheie,
+            faza: faza,
+            /* fără semnal, modelul mașinii poate lipsi: scena goală nu se păstrează */
+            bunaDeFolosit: () => !pe.lipseste && !m.getContext().isContextLost(),
+            leaga(container, ke) {
+                loc = container, loc.appendChild(m.domElement), masoara(), faza(ke);
+                typeof ResizeObserver < "u" ? (urmaresteMarimea = new ResizeObserver(masoara), urmaresteMarimea.observe(loc)) : window.addEventListener("resize", masoara);
+                seVede = !0;
+                typeof IntersectionObserver < "u" && (urmaresteVederea = new IntersectionObserver(q => { seVede = q[q.length - 1].isIntersecting, seVede ? porneste() : opreste() }), urmaresteVederea.observe(loc));
+                porneste()
+            },
+            dezleaga() {
+                opreste(), urmaresteMarimea ? urmaresteMarimea.disconnect() : window.removeEventListener("resize", masoara), urmaresteVederea && urmaresteVederea.disconnect();
+                urmaresteMarimea = urmaresteVederea = loc = null;
+                m.domElement.parentNode && m.domElement.parentNode.removeChild(m.domElement)
+            },
+            strica() {
+                scena.dezleaga(), g.traverse(ke => {
+                    ke.geometry && ke.geometry.dispose(), ke.material && (Array.isArray(ke.material) ? ke.material : [ke.material]).forEach(Lt => {
+                        Lt.map && Lt.map.dispose(), Lt.dispose()
+                    })
+                }), m.dispose(), m.forceContextLoss()
+            }
+        };
+    return scena
+}
+
 function Tk({
     phase: n,
     vehicul: e,
@@ -4780,316 +4816,24 @@ function Tk({
 }) {
     let a = (0, o.useRef)(null),
         r = (0, o.useRef)(null),
-        i = (0, o.useRef)(n),
-        s = (0, o.useRef)(e),
-        l = (0, o.useRef)(t),
-        vopsea = (0, o.useRef)(culoareAleasa);
-    s.current = e, l.current = t, vopsea.current = culoareAleasa;
+        i = (0, o.useRef)(n);
     let [u, d] = (0, o.useState)(!1);
     return i.current = n, (0, o.useEffect)(() => {
-        let f = a.current;
+        let f = a.current, cheie = `${e}|${t}|${culoareAleasa}`, s = iasScenaTinuta;
         if (!f) return;
-        let p = 0,
-            c = null,
-            m = null,
-            g = null;
         try {
-            g = new Zs;
-            let v = f.clientWidth || 340,
-                w = f.clientHeight || 140,
-                x = new Ft(30, v / w, .1, 120),
-                h = Zn[s.current] || Zn.hatchback,
-                y = h0[l.current],
-                _ = y && y.categorii.includes(h.categorie),
-                b = (h.build === eS ? 8.8 : 4.2) + (_ ? 3.4 : 0),
-                M = Math.max(1, b / 4.2);
-            /* Pe un ecran îngust unghiul orizontal al camerei se strânge, iar
-               mașina — care e lungă — iese din cadru pe la boturi. Dăm camera
-               înapoi cât trebuie ca să încapă, proporțional cu cât e de îngust
-               ecranul. Pe ecran lat nu se schimbă nimic. */
-            let iasIncape = (lat, inalt) => {
-                let asp = (lat || 1) / (inalt || 1);
-                /* 1,10 e distanța de la care mașina încape întreagă la orice
-                   raport de ecran — chiar și pe cel lat, unde înainte îi ieșea
-                   un colț. Pe ecranele înguste dăm mai mult înapoi, fiindcă
-                   acolo unghiul orizontal e cel care strânge. */
-                return Math.max(1.1, asp >= 2.4 ? 1 : Math.min(1.6, 2.4 / Math.max(.9, asp)))
-            };
-            let iasAsaza = (lat, inalt) => {
-                let D = M * iasIncape(lat, inalt);
-                x.position.set(4.6 * D, 1.85 * Math.pow(D, .75), 4.2 * D),
-                x.lookAt(-.5 * (D - 1), .82 * Math.pow(D, .55), 0)
-            };
-            iasAsaza(v, w), m = new Qe({
-                antialias: !0,
-                alpha: !0
-            }), m.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)), m.setSize(v, w), m.outputEncoding = Aa, uf !== void 0 && (m.toneMapping = uf, m.toneMappingExposure = 1.05), m.domElement.style.display = "block", f.appendChild(m.domElement), g.fog = new Hl(7325682, 10, 28);
-            let S = new Zl(16777215, 3359061, 1);
-            g.add(S);
-            let k = new io(16777215, 1.5);
-            k.position.set(5, 7, 4), g.add(k);
-            let E = new io(12572927, .5);
-            E.position.set(-6, 3, -4), g.add(E);
-            let B = new Ql(16773824, 0, 26, .55, .75, 1.1);
-            B.position.set(1.7, .72, 0);
-            let $ = new Xe;
-            $.position.set(16, -.6, 0), g.add($), B.target = $;
-            let G = new bt({
-                    color: 4016989,
-                    roughness: .82,
-                    metalness: .12,
-                    envMapIntensity: .35
-                }),
-                A = new Le(new ki(90, 11), G);
-            A.rotation.x = -Math.PI / 2, g.add(A);
-            let O = new bt({
-                color: 15265526,
-                roughness: .85
-            });
-            [-3.1, 2.4].forEach(ke => {
-                let Ie = new Le(new Ge(90, .02, .11), O);
-                Ie.position.set(0, .012, ke), g.add(Ie)
-            });
-            let N = [],
-                C = new Ge(1.25, .02, .13),
-                W = new bt({
-                    color: 16102180,
-                    roughness: .75
-                });
-            for (let ke = 0; ke < 20; ke++) {
-                let Ie = new Le(C, W);
-                Ie.position.set(-26 + ke * 2.6, .013, -1.65), g.add(Ie), N.push(Ie)
+            if (!s || s.cheie !== cheie || !s.bunaDeFolosit()) {
+                iasScenaTinuta = null, s && s.strica();
+                s = iasScenaTinuta = iasConstruiesteScena(cheie, e, t, culoareAleasa)
             }
-            let X = new bt({
-                    color: 16347926,
-                    roughness: .6
-                }),
-                R = new bt({
-                    color: 16317180,
-                    roughness: .6
-                }),
-                K = new Yr(.05, .19, .42, 14),
-                ne = new Yr(.125, .145, .09, 14);
-            for (let ke = 0; ke < 6; ke++) {
-                let Ie = new xt,
-                    Lt = new Le(K, X);
-                Lt.position.y = .21;
-                let ut = new Le(ne, R);
-                ut.position.y = .24;
-                let qt = new Le(new Ge(.34, .04, .34), X);
-                qt.position.y = .02, Ie.add(Lt), Ie.add(ut), Ie.add(qt), Ie.position.set(-26 + ke * (52 / 6), 0, 3.1), g.add(Ie), N.push(Ie)
-            }
-            let Y = hk("#cfe4f7", "#8fb4d6", "#3b4553"),
-                J = Y;
-            try {
-                let ke = new rf(m);
-                J = ke.fromCubemap(Y).texture, ke.dispose()
-            } catch {}
-            g.environment = J;
-            let z = new $l({
-                    color: 12371409,
-                    roughness: .3,
-                    metalness: .78,
-                    clearcoat: .92,
-                    clearcoatRoughness: .05,
-                    envMap: J,
-                    envMapIntensity: 1.25
-                }),
-                q = new bt({
-                    color: 16096779,
-                    roughness: .35,
-                    metalness: .3
-                }),
-                de = new bt({
-                    color: 2238511,
-                    roughness: .62,
-                    metalness: .2,
-                    envMap: J,
-                    envMapIntensity: .5
-                }),
-                ge = new bt({
-                    color: 1977408,
-                    roughness: .06,
-                    metalness: .65,
-                    envMap: J,
-                    envMapIntensity: 1.35
-                }),
-                ye = new bt({
-                    color: 1779520,
-                    roughness: .06,
-                    metalness: .6,
-                    envMap: J,
-                    envMapIntensity: 1.3,
-                    transparent: !0,
-                    opacity: .9
-                }),
-                Ne = new bt({
-                    color: 1316895,
-                    roughness: .95
-                }),
-                ce = new bt({
-                    color: 12897494,
-                    roughness: .24,
-                    metalness: .92,
-                    envMap: J,
-                    envMapIntensity: 1.1
-                }),
-                ze = new bt({
-                    color: 14673904,
-                    roughness: .1,
-                    metalness: 1,
-                    envMap: J,
-                    envMapIntensity: 1.5
-                }),
-                re = new bt({
-                    color: 16775389,
-                    emissive: 16774064,
-                    emissiveIntensity: .2,
-                    roughness: .18
-                }),
-                se = new bt({
-                    color: 16777215,
-                    emissive: 16643800,
-                    emissiveIntensity: .9,
-                    roughness: .08
-                }),
-                fe = new bt({
-                    color: 9378330,
-                    emissive: 15680580,
-                    emissiveIntensity: .3,
-                    roughness: .28
-                }),
-                he = ck();
-            try {
-                he.anisotropy = m.capabilities.getMaxAnisotropy()
-            } catch {}
-            let H = new bt({
-                    map: he,
-                    emissiveMap: he,
-                    emissive: 16777215,
-                    emissiveIntensity: 0,
-                    roughness: .5
-                }),
-                L = fk(),
-                T = new bt({
-                    map: L,
-                    roughness: .5
-                }),
-                j = {
-                    paint: z,
-                    amberM: q,
-                    darkM: de,
-                    glassM: ge,
-                    sideGlassM: ye,
-                    tyreM: Ne,
-                    hubM: ce,
-                    chromeM: ze,
-                    headM: re,
-                    ledM: se,
-                    tailM: fe,
-                    signM: H,
-                    plateM: T
-                },
-                pe = (Zn[s.current] ? Zn[s.current].build : Zn.hatchback.build)(j, iasCod(vopsea.current)),
-                we = pe.grup,
-                Re = pe.roti,
-                Pe = h0[l.current];
-            if (Pe && Pe.categorii.includes(Zn[s.current] ? Zn[s.current].categorie : "B")) {
-                let ke = Pe.build(j);
-                ke.grup.position.x = -(pe.lungime / 2) - ke.lungime / 2 - .35, we.add(ke.grup), ke.roti.forEach(Lt => Re.push(Lt));
-                let Ie = new Le(new Ge(.7, .06, .08), de);
-                Ie.position.set(-(pe.lungime / 2) - .18, .42, 0), we.add(Ie)
-            }
-            we.add(B), g.add(we);
-            let U = new Le(new ki(4.4 * M, 2.3 * Math.min(M, 1.5)), new $r({
-                map: mk(),
-                transparent: !0,
-                opacity: .55,
-                depthWrite: !1
-            }));
-            U.rotation.x = -Math.PI / 2, U.position.y = .016, g.add(U);
-            let me = pk(),
-                ve = (ke, Ie, Lt, ut) => {
-                    let qt = new Le(new ki(ke, Ie), new $r({
-                        map: me,
-                        color: ut,
-                        transparent: !0,
-                        opacity: 0,
-                        depthWrite: !1,
-                        blending: Cc
-                    }));
-                    return qt.rotation.x = -Math.PI / 2, qt.position.set(Lt, .02, 0), g.add(qt), qt
-                },
-                /* O singură baltă de lumină, croită după mașina de pe ecran:
-                   lată cât deschiderea farurilor ei, lungă cât fâșia de asfalt
-                   care se vede în fața botului, și lipită de bară. */
-                latimeMasina = pe.latime || (pe.lungime * 0.44),
-                lungimeFascicul = pe.lungime * .33,
-                Ee = ve(latimeMasina * 2.6, lungimeFascicul, pe.lungime / 2 + lungimeFascicul / 2 - .15, 16773312),
-                ae = ve(1.9, 1.8, -2.8, 16726832);
-            /* Tăria luminii, ținută deoparte: perioada zilei o stabilește, iar
-               bucla de desenare o pâlpâie ușor în jurul ei. */
-            let iasLumina = 0;
-            Ee.rotation.z = -Math.PI / 2, ae.rotation.z = Math.PI / 2, r.current = {
-                setPhase: ke => {
-                    let Ie = hw[ke] || hw.day;
-                    S.color.setHex(Ie.hemiSky), S.groundColor.setHex(Ie.hemiGround), S.intensity = Ie.hemiI, k.color.setHex(Ie.dir), k.intensity = Ie.dirI, E.intensity = ke === "night" ? .28 : .5, B.intensity = 0, re.emissiveIntensity = Ie.head, se.emissiveIntensity = .2 + Ie.head * .5, fe.emissiveIntensity = Ie.tail, H.emissiveIntensity = Ie.glow;
-                    let Lt = Math.min(1, Ie.spot / 1.7);
-                    iasLumina = Lt * .9, Ee.material.opacity = iasLumina, ae.material.opacity = iasLumina * .33, G.color.setHex(Ie.road), g.fog.color.setHex(Ie.fog);
-                    let ut = ke === "night" ? .35 : ke === "day" ? 1.15 : .7;
-                    z.envMapIntensity = ut, ze.envMapIntensity = ut * 1.3, ge.envMapIntensity = ut * 1.2, ye.envMapIntensity = ut * 1.2, ce.envMapIntensity = ut, de.envMapIntensity = ut * .45
-                }
-            }, r.current.setPhase(i.current);
-            let Oe = new D(0, 1, 0),
-                $e = new af,
-                st = 7.5,
-                hn = () => {
-                    p = requestAnimationFrame(hn);
-                    let ke = Math.min($e.getDelta(), .05);
-                    if (document.hidden) return;
-                    let Ie = $e.getElapsedTime();
-                    for (let ut = 0; ut < N.length; ut++) {
-                        let qt = N[ut];
-                        qt.position.x -= st * ke, qt.position.x < -26 && (qt.position.x += 52)
-                    }
-                    let Lt = st / .37 * ke;
-                    for (let ut = 0; ut < Re.length; ut++) Re[ut].rotateOnAxis(Oe, Lt);
-                    we.position.y = Math.sin(Ie * 8.5) * .012, we.position.z = Math.sin(Ie * .7) * .09, we.rotation.z = Math.sin(Ie * 3.1) * .011, we.rotation.y = Math.sin(Ie * .9) * .02, U.position.z = we.position.z;
-
-                    /* Balta de lumină ține pasul cu mașina. Farurile sunt prinse
-                       de ea, deci când mașina se leagănă pe drum, lumina se
-                       leagănă odată cu ea: alunecă în lateral cât alunecă și
-                       botul, și se rotește cu cât se întoarce el.
-
-                       Rămâne însă lipită de asfalt — nu urcă și nu coboară cu
-                       suspensia, fiindcă lumina cade pe drum, nu plutește. */
-                    Ee.position.z = we.position.z, Ee.rotation.y = -we.rotation.y;
-                    ae.position.z = we.position.z, ae.rotation.y = -we.rotation.y;
-                    /* Și pâlpâie puțin, în ritmul legănării: un fascicul viu, nu
-                       o pată desenată pe jos. */
-                    Ee.material.opacity = iasLumina * (.9 + Math.sin(Ie * 8.5) * .07);
-                    ae.material.opacity = iasLumina * .33 * (.9 + Math.sin(Ie * 8.5) * .07);
-
-                    m.render(g, x)
-                };
-            hn();
-            let tt = () => {
-                let ke = f.clientWidth,
-                    Ie = f.clientHeight;
-                !ke || !Ie || (iasAsaza(ke, Ie), x.aspect = ke / Ie, x.updateProjectionMatrix(), m.setSize(ke, Ie))
-            };
-            return typeof ResizeObserver < "u" ? (c = new ResizeObserver(tt), c.observe(f)) : window.addEventListener("resize", tt), () => {
-                cancelAnimationFrame(p), c ? c.disconnect() : window.removeEventListener("resize", tt), g.traverse(ke => {
-                    ke.geometry && ke.geometry.dispose(), ke.material && (Array.isArray(ke.material) ? ke.material : [ke.material]).forEach(Lt => {
-                        Lt.map && Lt.map.dispose(), Lt.dispose()
-                    })
-                }), m.dispose(), m.domElement.parentNode && m.domElement.parentNode.removeChild(m.domElement)
-            }
+            s.leaga(f, i.current), r.current = s
         } catch {
-            d(!0), p && cancelAnimationFrame(p)
+            d(!0);
+            return
         }
+        return () => { r.current = null, s.dezleaga() }
     }, [e, t, culoareAleasa]), (0, o.useEffect)(() => {
-        r.current && r.current.setPhase && r.current.setPhase(n)
+        r.current && r.current.faza(n)
     }, [n]), u ? o.default.createElement("div", {
         className: "relative w-full h-full overflow-hidden",
         style: {
@@ -5367,17 +5111,9 @@ function IasProvenienta({ open: deschis, onClose: inchide, data: dateAp }) {
     if (!deschis) return null;
     let moneda = dateAp.settings.currency,
         bani = (x) => `${Math.round(x || 0).toLocaleString("ro-RO")} ${moneda}`,
-        incasari = [];
-    (dateAp.students || []).forEach((el) => {
-        (el.payments || []).forEach((pl) => {
-            if (pl.collector !== "school") incasari.push({ ...pl, elev: el.name, elevId: el.id });
-        });
-    });
-    incasari.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    let totalIncasat = incasari.reduce((s2, x) => s2 + (Number(x.amount) || 0), 0),
-        varsaminte = [...(dateAp.varsaminte || [])].sort((a, b) => (b.date || "").localeCompare(a.date || "")),
-        totalDus = varsaminte.reduce((s2, x) => s2 + (Number(x.amount) || 0), 0),
-        rest = totalIncasat - totalDus;
+        incasari = iasPlati(dateAp.students).filter(iasLaMine).sort(iasNoiIntai),
+        varsaminte = [...(dateAp.varsaminte || [])].sort(iasNoiIntai),
+        { incasat: totalIncasat, dus: totalDus, rest } = iasDeDus(dateAp);
 
     return o.default.createElement(oi, {
         open: deschis, onClose: inchide, title: "De unde vin banii", layer: Wt.dialog
@@ -5408,7 +5144,7 @@ function IasProvenienta({ open: deschis, onClose: inchide, data: dateAp }) {
                     className: "flex items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-white border border-slate-200"
                 },
                     o.default.createElement("span", { className: "min-w-0" },
-                        o.default.createElement("span", { className: "block text-sm text-slate-800 truncate" }, pl.elev),
+                        o.default.createElement("span", { className: "block text-sm text-slate-800 truncate" }, pl.student),
                         o.default.createElement("span", { className: "block text-xs text-slate-400" }, pl.date ? qe(pl.date) : "\u2014")),
                     o.default.createElement("span", { className: "font-mono-time text-sm font-medium text-emerald-700 shrink-0" },
                         bani(Number(pl.amount) || 0))))),
@@ -5493,15 +5229,7 @@ function IasMasiniEditor({ masini: lista, onChange: schimba, implicita: iasImp, 
                     value: ciorna.combustibil || "",
                     onChange: function (ev) { pune({ ...ciorna, combustibil: ev.target.value }) }
                 }),
-                o.default.createElement("div", { className: "flex gap-2" },
-                    o.default.createElement("button", {
-                        onClick: function () { pune(null) },
-                        className: "flex-1 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
-                    }, "Renun\u021B\u0103"),
-                    o.default.createElement("button", {
-                        onClick: salveaza,
-                        className: "flex-1 py-2 rounded-lg bg-slate-900 text-white text-sm"
-                    }, "Salveaz\u0103")))
+                o.default.createElement(IasPereche, { onRenunta: function () { pune(null) }, onSalveaza: salveaza }))
             : o.default.createElement("button", {
                 onClick: function () { pune({ nume: "", cutie: "manuala", combustibil: "" }) },
                 className: "w-full py-2.5 rounded-xl border border-dashed border-slate-300 text-slate-500 text-sm flex items-center justify-center gap-1.5"
@@ -5529,6 +5257,115 @@ function IasMasiniEditor({ masini: lista, onChange: schimba, implicita: iasImp, 
                     className: "text-xs mt-3", style: { color: "var(--muted-2)" }
                 }, "Fiind singura ma\u0219in\u0103, o primesc to\u021Bi elevii noi.")
                 : null)
+}
+
+/* Pune ce lipsește și scoate ce e deja: bifele din liste. Întoarce o mulțime nouă. */
+function iasComuta(multime, id) {
+    let noua = new Set(multime);
+    return noua.has(id) ? noua.delete(id) : noua.add(id), noua
+}
+
+/* Copiază un text și aprinde două secunde semnul „Copiat ✓” (pune(!0), apoi
+   pune(!1)). Întoarce dacă a mers — unele browsere refuză. */
+async function iasCopiazaText(text, pune) {
+    try { await navigator.clipboard.writeText(text) } catch (x) { return !1 }
+    pune && (pune(!0), setTimeout(() => pune(!1), 2e3));
+    return !0
+}
+
+/* ================= PIESELE COMUNE ALE FERESTRELOR =================
+   Fiecare e scrisă o singură dată și folosită peste tot, ca ferestrele să arate
+   și să se poarte la fel: perechea „Renunță / Salvează”, căsuța din mijloc,
+   bifa și alegerea celui care a încasat. */
+
+/* Perechea de jos a unui formular.
+     mic    — formularele desfăcute în pagină (taxe, mașini, notițe);
+     mediu  — vărsămintele și licențele;
+     adauga — taxa și limba adăugate din mers;
+     casuta — căsuțele din mijlocul ecranului;
+     fisa   — josul ferestrelor mari. */
+var IAS_PERECHE = {
+    mic: { cadru: "gap-2", marime: "py-2 rounded-lg", nu: "text-slate-600", da: "" },
+    mediu: { cadru: "gap-2", marime: "py-2.5 rounded-lg", nu: "text-slate-600", da: "" },
+    adauga: { cadru: "gap-2", marime: "py-2.5 rounded-xl", nu: "text-slate-600", da: "font-medium" },
+    casuta: { cadru: "gap-2.5", marime: "py-2.5 rounded-xl", nu: "text-slate-700 font-medium", da: "font-medium" },
+    fisa: { cadru: "gap-2.5", marime: "py-3 rounded-xl", nu: "text-slate-700 font-medium", da: "font-medium" }
+};
+
+function IasPereche({ fel = "mic", sus, onRenunta, onSalveaza, text = "Salvează", culoare = "bg-slate-900", oprit, marca }) {
+    let f = IAS_PERECHE[fel];
+    return o.default.createElement("div", { className: `flex ${f.cadru}${sus ? " mt-2" : ""}` },
+        o.default.createElement("button", {
+            type: "button", onClick: onRenunta,
+            className: `flex-1 ${f.marime} border border-slate-200 text-sm ${f.nu}`
+        }, "Renunță"),
+        o.default.createElement("button", {
+            type: "button", onClick: onSalveaza, disabled: !!oprit, ...(marca ? { [marca]: "" } : {}),
+            className: `flex-1 ${f.marime} ${culoare} text-white text-sm ${f.da} disabled:opacity-40`
+        }, text))
+}
+
+/* Căsuța mică din mijlocul ecranului: întrebări, confirmări, plăți, mesaje.
+   Fundalul nu o închide — cere doar ieșirea pe butoane, ca la fereastra mare. */
+function IasCasuta({ titlu, subTitlu = "mb-0.5", strat = Wt.dialog, margine = "px-6", spatiu = "p-5", children }) {
+    return o.default.createElement("div", {
+        className: `fixed inset-0 flex items-center justify-center ${margine} ecran-peste`,
+        style: { zIndex: strat }
+    }, o.default.createElement("div", {
+        className: "absolute inset-0 bg-slate-900/50 fade-anim",
+        onClick: PA
+    }), o.default.createElement("div", {
+        className: `relative bg-white rounded-2xl shadow-2xl ${spatiu} w-full max-w-sm fade-anim`
+    }, o.default.createElement("h3", { className: `font-semibold text-slate-900 ${subTitlu}` }, titlu), children))
+}
+
+/* O funcție din Setări care se pornește și se oprește: bifa, titlul, ce face și,
+   dedesubt, reglajele ei. Pornită, cartonașul se colorează. */
+function IasComutator({ pornit, onSchimba, titlu, text, children }) {
+    return o.default.createElement("div", {
+        className: "rounded-xl px-3.5 py-3 mb-3.5",
+        style: { background: pornit ? "var(--accent-soft)" : "var(--surface)", border: `1px solid ${pornit ? "var(--accent-line)" : "var(--line)"}` }
+    }, o.default.createElement("label", { className: "flex items-center gap-3" },
+        o.default.createElement("input", { type: "checkbox", checked: pornit, onChange: () => onSchimba(!pornit), className: "w-4 h-4 accent-amber-500 shrink-0" }),
+        o.default.createElement("span", { className: "text-sm flex-1", style: { color: "var(--text)" } }, titlu)),
+        o.default.createElement("p", { className: "text-xs mt-1.5", style: { color: "var(--muted-2)" } }, text),
+        children)
+}
+
+/* Bifa pătrată din fața unei alegeri. Butonul e rândul întreg; ea doar arată. */
+function IasBifa({ pusa, latura = 18 }) {
+    return o.default.createElement("span", {
+        className: `flex items-center justify-center shrink-0 ${latura < 18 ? "rounded" : "rounded-md"}`,
+        style: {
+            width: latura, height: latura,
+            border: `1.5px solid ${pusa ? "var(--accent)" : "var(--line-2)"}`,
+            background: pusa ? "var(--accent)" : "transparent",
+            color: "#3a2100", fontSize: 3 + latura / 2, fontWeight: 900, lineHeight: 1
+        }
+    }, pusa ? "\u2713" : null)
+}
+
+/* Suma unei plăți și cine a încasat-o — aceleași la plata nouă și la corectare.
+   Ce a încasat școala scade datoria elevului, dar nu intră la banii tăi. */
+function IasSumaPlatii({ suma, onSuma, moneda }) {
+    return o.default.createElement("div", { className: "flex items-center gap-2 mb-3" },
+        o.default.createElement("input", {
+            type: "number", min: "0", inputMode: "decimal", className: ie,
+            value: suma, onChange: ev => onSuma(ev.target.value)
+        }), o.default.createElement("span", { className: "text-sm text-slate-500 shrink-0" }, moneda))
+}
+
+function IasCineAIncasat({ cine, onAlege, luna }) {
+    let buton = (id, nume) => o.default.createElement("button", {
+        onClick: () => onAlege(id),
+        className: `flex-1 py-2.5 rounded-xl text-xs font-medium border ${cine === id ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-500 border-slate-200"}`
+    }, nume);
+    return o.default.createElement(o.default.Fragment, null,
+        o.default.createElement("span", { className: "block text-xs font-medium text-slate-500 mb-1.5" }, "Cine a \xEEncasat"),
+        o.default.createElement("div", { className: "flex gap-1.5 mb-1.5" }, buton("me", "Eu"), buton("school", "\u0218coala")),
+        o.default.createElement("p", { className: "text-xs text-slate-400 mb-4" }, cine === "school"
+            ? "Scade datoria elevului, dar nu intr\u0103 la banii \xEEncasa\u021Bi de tine."
+            : `Scade datoria elevului \u0219i intr\u0103 la \xEEncas\u0103rile tale din luna ${luna}.`))
 }
 
 function oi({
@@ -5583,18 +5420,7 @@ function oi({
    limpezi: păstrezi, arunci, sau te întorci la ce făceai. */
 function IasIntrebare({ open: iasO, onSalveaza: iasS, onRenunta: iasR, onInapoi: iasI }) {
     if (!iasO) return null;
-    return o.default.createElement("div", {
-        className: "fixed inset-0 flex items-center justify-center px-6 ecran-peste",
-        style: { zIndex: Wt.dialog }
-    }, o.default.createElement("div", {
-        className: "absolute inset-0 bg-slate-900/50 fade-anim",
-        onClick: PA
-    }), o.default.createElement("div", {
-        className: "relative bg-white rounded-2xl shadow-2xl p-5 w-full max-w-sm fade-anim"
-    },
-        o.default.createElement("h3", {
-            className: "font-semibold text-slate-900 mb-1"
-        }, "Ai modific\u0103ri nesalvate"),
+    return o.default.createElement(IasCasuta, { titlu: "Ai modific\u0103ri nesalvate", subTitlu: "mb-1" },
         o.default.createElement("p", {
             className: "text-sm text-slate-500 mb-4"
         }, "Ce faci cu ele?"),
@@ -5610,7 +5436,7 @@ function IasIntrebare({ open: iasO, onSalveaza: iasS, onRenunta: iasR, onInapoi:
         o.default.createElement("button", {
             onClick: iasI,
             className: "w-full py-2 text-sm text-slate-500"
-        }, "\xCEnapoi la fi\u0219\u0103")))
+        }, "\xCEnapoi la fi\u0219\u0103"))
 }
 
 function Ri({
@@ -5622,29 +5448,12 @@ function Ri({
     onConfirm: i,
     onCancel: s
 }) {
-    return n ? o.default.createElement("div", {
-        className: "fixed inset-0 flex items-center justify-center px-6 ecran-peste",
-        style: {
-            zIndex: Wt.dialog
-        }
-    }, o.default.createElement("div", {
-        className: "absolute inset-0 bg-slate-900/50 fade-anim",
-        onClick: PA
-    }), o.default.createElement("div", {
-        className: "relative bg-white rounded-2xl shadow-2xl p-5 w-full max-w-sm fade-anim"
-    }, o.default.createElement("h3", {
-        className: "font-semibold text-slate-900 mb-1.5"
-    }, e), o.default.createElement("p", {
-        className: "text-sm text-slate-600 mb-5"
-    }, t), o.default.createElement("div", {
-        className: "flex gap-2.5"
-    }, o.default.createElement("button", {
-        onClick: s,
-        className: "flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-medium text-sm"
-    }, "Renun\u021B\u0103"), o.default.createElement("button", {
-        onClick: i,
-        className: `flex-1 py-2.5 rounded-xl text-white font-medium text-sm ${r?"bg-red-600":"bg-slate-900"}`
-    }, a || "Confirm\u0103")))) : null
+    return n ? o.default.createElement(IasCasuta, { titlu: e, subTitlu: "mb-1.5" },
+        o.default.createElement("p", { className: "text-sm text-slate-600 mb-5" }, t),
+        o.default.createElement(IasPereche, {
+            fel: "casuta", onRenunta: s, onSalveaza: i,
+            text: a || "Confirm\u0103", culoare: r ? "bg-red-600" : "bg-slate-900"
+        })) : null
 }
 
 /* Al doilea mesaj dintr-o pereche (ședința a trecut la alt elev) se ține
@@ -5683,23 +5492,9 @@ function Nk({
             n && (a(n.message), i(!1))
         }, [n]), !n) return null;
     async function s() {
-        try {
-            await navigator.clipboard.writeText(t), i(!0), n.onTrimis && n.onTrimis(), setTimeout(() => i(!1), 1500)
-        } catch {}
+        await iasCopiazaText(t, i) && n.onTrimis && n.onTrimis()
     }
-    return o.default.createElement("div", {
-        className: "fixed inset-0 flex items-center justify-center px-5 ecran-peste",
-        style: {
-            zIndex: Wt.notify
-        }
-    }, o.default.createElement("div", {
-        className: "absolute inset-0 bg-slate-900/50 fade-anim",
-        onClick: PA
-    }), o.default.createElement("div", {
-        className: "relative bg-white rounded-2xl shadow-2xl p-5 w-full max-w-sm fade-anim"
-    }, o.default.createElement("h3", {
-        className: "font-semibold text-slate-900 mb-0.5"
-    }, n.title), o.default.createElement("p", {
+    return o.default.createElement(IasCasuta, { titlu: n.title, strat: Wt.notify, margine: "px-5" }, o.default.createElement("p", {
         className: "text-xs text-slate-400 mb-3"
     }, "Mesaj pentru ", o.default.createElement("span", {
         className: "font-medium text-slate-700",
@@ -5765,7 +5560,7 @@ function Nk({
     }), r ? "Copiat \u2713" : "Copiaz\u0103"), o.default.createElement("button", {
         onClick: e,
         className: "py-2.5 rounded-xl border border-slate-200 text-slate-500 font-medium text-sm"
-    }, "Mai t\xE2rziu"))))
+    }, "Mai t\xE2rziu")))
 }
 
 function Pk({
@@ -5782,53 +5577,9 @@ function Pk({
         }, [n, t]), !n) return null;
     let f = Number(s),
         p = Number.isFinite(f) && f > 0;
-    return o.default.createElement("div", {
-        className: "fixed inset-0 flex items-center justify-center px-6 ecran-peste",
-        style: {
-            zIndex: Wt.dialog
-        }
-    }, o.default.createElement("div", {
-        className: "absolute inset-0 bg-slate-900/50 fade-anim",
-        onClick: PA
-    }), o.default.createElement("div", {
-        className: "relative bg-white rounded-2xl shadow-2xl p-5 w-full max-w-sm fade-anim"
-    }, o.default.createElement("h3", {
-        className: "font-semibold text-slate-900 mb-0.5"
-    }, "\xCEnregistreaz\u0103 plata"), o.default.createElement("p", {
+    return o.default.createElement(IasCasuta, { titlu: "\xCEnregistreaz\u0103 plata" }, o.default.createElement("p", {
         className: "text-xs text-slate-400 mb-3"
-    }, e, " \xB7 rest de plat\u0103: ", Math.max(0, t).toLocaleString("ro-RO"), " ", a, ". Modific\u0103 suma dac\u0103 plata e par\u021Bial\u0103."), o.default.createElement("div", {
-        className: "flex items-center gap-2 mb-3"
-    }, o.default.createElement("input", {
-        type: "number",
-        min: "0",
-        inputMode: "decimal",
-        className: ie,
-        value: s,
-        onChange: c => l(c.target.value)
-    }), o.default.createElement("span", {
-        className: "text-sm text-slate-500 shrink-0"
-    }, a)), o.default.createElement("span", {
-        className: "block text-xs font-medium text-slate-500 mb-1.5"
-    }, "Cine a \xEEncasat"), o.default.createElement("div", {
-        className: "flex gap-1.5 mb-1.5"
-    }, o.default.createElement("button", {
-        onClick: () => d("me"),
-        className: `flex-1 py-2.5 rounded-xl text-xs font-medium border ${u==="me"?"bg-slate-900 text-white border-slate-900":"bg-white text-slate-500 border-slate-200"}`
-    }, "Eu"), o.default.createElement("button", {
-        onClick: () => d("school"),
-        className: `flex-1 py-2.5 rounded-xl text-xs font-medium border ${u==="school"?"bg-slate-900 text-white border-slate-900":"bg-white text-slate-500 border-slate-200"}`
-    }, "\u0218coala")), o.default.createElement("p", {
-        className: "text-xs text-slate-400 mb-4"
-    }, u === "school" ? "Scade datoria elevului, dar nu intr\u0103 la banii \xEEncasa\u021Bi de tine." : "Scade datoria elevului \u0219i intr\u0103 la \xEEncas\u0103rile tale din luna curent\u0103."), o.default.createElement("div", {
-        className: "flex gap-2.5"
-    }, o.default.createElement("button", {
-        onClick: r,
-        className: "flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-medium text-sm"
-    }, "Renun\u021B\u0103"), o.default.createElement("button", {
-        onClick: () => p && i(f, u),
-        disabled: !p,
-        className: "flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-medium text-sm disabled:opacity-40"
-    }, "Achit\u0103"))))
+    }, e, " \xB7 rest de plat\u0103: ", Math.max(0, t).toLocaleString("ro-RO"), " ", a, ". Modific\u0103 suma dac\u0103 plata e par\u021Bial\u0103."), o.default.createElement(IasSumaPlatii, { suma: s, onSuma: l, moneda: a }), o.default.createElement(IasCineAIncasat, { cine: u, onAlege: d, luna: "curent\u0103" }), o.default.createElement(IasPereche, { fel: "casuta", culoare: "bg-emerald-600", onRenunta: r, onSalveaza: () => p && i(f, u), text: "Achit\u0103", oprit: !p }))
 }
 
 function Dk({
@@ -5846,66 +5597,28 @@ function Dk({
         }, [n, e]), !n || !e) return null;
     let v = Number(l),
         w = Number.isFinite(v) && v > 0 && !!d;
-    return o.default.createElement("div", {
-        className: "fixed inset-0 flex items-center justify-center px-6 ecran-peste",
-        style: {
-            zIndex: Wt.dialog
-        }
-    }, o.default.createElement("div", {
-        className: "absolute inset-0 bg-slate-900/50 fade-anim",
-        onClick: PA
-    }), o.default.createElement("div", {
-        className: "relative bg-white rounded-2xl shadow-2xl p-5 w-full max-w-sm fade-anim"
-    }, o.default.createElement("h3", {
-        className: "font-semibold text-slate-900 mb-0.5"
-    }, "Corecteaz\u0103 plata"), o.default.createElement("p", {
+    return o.default.createElement(IasCasuta, { titlu: "Corecteaz\u0103 plata" }, o.default.createElement("p", {
         className: "text-xs text-slate-400 mb-3"
     }, t, " \xB7 \xEEnregistrat\u0103 ", e.date ? qe(e.date) : "\u2014", ", ", (Number(e.amount) || 0).toLocaleString("ro-RO"), " ", a, "."), o.default.createElement("span", {
         className: "block text-xs font-medium text-slate-500 mb-1.5"
-    }, "Suma"), o.default.createElement("div", {
-        className: "flex items-center gap-2 mb-3"
-    }, o.default.createElement("input", {
-        type: "number",
-        min: "0",
-        inputMode: "decimal",
-        className: ie,
-        value: l,
-        onChange: x => u(x.target.value)
-    }), o.default.createElement("span", {
-        className: "text-sm text-slate-500 shrink-0"
-    }, a)), o.default.createElement("span", {
+    }, "Suma"), o.default.createElement(IasSumaPlatii, { suma: l, onSuma: u, moneda: a }), o.default.createElement("span", {
         className: "block text-xs font-medium text-slate-500 mb-1.5"
     }, "Data pl\u0103\u021Bii"), o.default.createElement("input", {
         type: "date",
         className: `${ie} mb-3`,
         value: d,
         onChange: x => f(x.target.value)
-    }), o.default.createElement("span", {
-        className: "block text-xs font-medium text-slate-500 mb-1.5"
-    }, "Cine a \xEEncasat"), o.default.createElement("div", {
-        className: "flex gap-1.5 mb-1.5"
-    }, o.default.createElement("button", {
-        onClick: () => c("me"),
-        className: `flex-1 py-2.5 rounded-xl text-xs font-medium border ${p==="me"?"bg-slate-900 text-white border-slate-900":"bg-white text-slate-500 border-slate-200"}`
-    }, "Eu"), o.default.createElement("button", {
-        onClick: () => c("school"),
-        className: `flex-1 py-2.5 rounded-xl text-xs font-medium border ${p==="school"?"bg-slate-900 text-white border-slate-900":"bg-white text-slate-500 border-slate-200"}`
-    }, "\u0218coala")), o.default.createElement("p", {
-        className: "text-xs text-slate-400 mb-4"
-    }, p === "school" ? "Scade datoria elevului, dar nu intr\u0103 la banii \xEEncasa\u021Bi de tine." : "Scade datoria elevului \u0219i intr\u0103 la \xEEncas\u0103rile tale din luna pl\u0103\u021Bii."), o.default.createElement("div", {
-        className: "flex gap-2.5"
-    }, o.default.createElement("button", {
-        onClick: r,
-        className: "flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 font-medium text-sm"
-    }, "Renun\u021B\u0103"), o.default.createElement("button", {
-        onClick: () => w && i({
+    }), o.default.createElement(IasCineAIncasat, { cine: p, onAlege: c, luna: "pl\u0103\u021Bii" }), o.default.createElement(IasPereche, {
+        fel: "casuta",
+        culoare: "bg-emerald-600",
+        onRenunta: r,
+        onSalveaza: () => w && i({
             amount: v,
             date: d,
             collector: p
         }),
-        disabled: !w,
-        className: "flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-medium text-sm disabled:opacity-40"
-    }, "Salveaz\u0103")), m ? o.default.createElement("div", {
+        oprit: !w
+    }), m ? o.default.createElement("div", {
         className: "mt-2.5"
     }, o.default.createElement("p", {
         className: "text-xs text-red-600 mb-1.5 text-center"
@@ -5917,7 +5630,7 @@ function Dk({
         className: "w-full mt-2.5 py-2.5 rounded-xl border border-red-200 text-red-600 font-medium text-sm flex items-center justify-center gap-1.5"
     }, o.default.createElement(pa, {
         size: 15
-    }), "\u0218terge plata")))
+    }), "\u0218terge plata"))
 }
 
 function I0({
@@ -5927,8 +5640,7 @@ function I0({
        mai stă într-o pastilă cu chenar: lumina urmărește chiar conturul
        semnului și al scrisului, așa că se citește dintr-o privire, fără să
        taie cardul cu o cutie în plus. */
-    let e = go[n] || go.scheduled,
-        cul = IAS_CULOARE_STARE[n] || IAS_CULOARE_STARE.scheduled;
+    let e = iasStareSedinta(n), cul = e.culoare;
     return o.default.createElement("span", {
         className: "inline-flex flex-col items-center shrink-0",
         style: { gap: 3, width: 62 }
@@ -5945,7 +5657,7 @@ function I0({
                 color: cul,
                 textShadow: `0 0 7px color-mix(in srgb, ${cul} 45%, transparent)`
             }
-        }, (IAS_STARI.filter(x => x.id === n)[0] || {}).scurt || e.label))
+        }, e.scurt))
 }
 
 function Mw({
@@ -6250,15 +5962,7 @@ function IasNotite({ notite: lista, onChange: schimba }) {
                     value: ciorna.text || "",
                     onChange: ev => pune({ ...ciorna, text: ev.target.value })
                 }),
-                o.default.createElement("div", { className: "flex gap-2 mt-2" },
-                    o.default.createElement("button", {
-                        type: "button", onClick: () => pune(null),
-                        className: "flex-1 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
-                    }, "Renun\u021B\u0103"),
-                    o.default.createElement("button", {
-                        type: "button", onClick: salveaza,
-                        className: "flex-1 py-2 rounded-lg bg-slate-900 text-white text-sm"
-                    }, "Salveaz\u0103")))
+                o.default.createElement(IasPereche, { sus: !0, onRenunta: () => pune(null), onSalveaza: salveaza }))
             : o.default.createElement("button", {
                 type: "button", onClick: () => pune({ text: "" }),
                 className: "w-full py-2.5 rounded-xl border border-dashed border-slate-300 text-slate-500 text-sm flex items-center justify-center gap-1.5"
@@ -6352,22 +6056,6 @@ function IasSemn({ fel: iasF, size: iasS = 34, stins: iasSt }) {
         o.default.createElement("polygon", { points: "20,8 32,20 20,32 8,20", fill: "#f5c518" }))
 }
 
-/* Culoarea fiecărei stări, ținută într-un singur loc: o folosesc și pătratele
-   din formular, și cardurile de pe Acasă. */
-var IAS_CULOARE_STARE = {
-    scheduled: "#2b6cb0",
-    pending: "#c2810a",
-    completed: "#00875a",
-    cancelled: "#c0392b"
-};
-
-var IAS_STARI = [
-    { id: "scheduled", nume: "Programat\u0103", scurt: "Programat\u0103" },
-    { id: "pending", nume: "A\u0219teapt\u0103 confirmare", scurt: "A\u0219teapt\u0103" },
-    { id: "completed", nume: "Efectuat\u0103", scurt: "Efectuat\u0103", doarEdit: !0 },
-    { id: "cancelled", nume: "Anulat\u0103", scurt: "Anulat\u0103", doarEdit: !0 }
-];
-
 /* Alegerea stării: patru semne, două pe rând. Selectat nu înseamnă doar
    culoare — semnul rămâne aprins, restul se sting, iar cel ales are chenar
    gros și fundal propriu. */
@@ -6376,17 +6064,17 @@ function IasStare({ value: iasV, onChange: iasC, edit: iasE }) {
        crește, capătă chenar gros și o lumină în jur — iar celelalte se retrag și
        pălesc. Diferența se vede de la o jumătate de metru, nu doar prin culoare,
        ca să se citească și pe soare, și de cine nu deosebește bine culorile. */
-    var stari = IAS_STARI.filter(x => !x.doarEdit || iasE);
+    var stari = Object.keys(go).filter(id => !go[id].doarEdit || iasE);
     return o.default.createElement("div", { className: "mb-3.5" },
         o.default.createElement("span", {
             className: "block text-xs font-medium text-slate-500 mb-1.5"
         }, "Status"),
         o.default.createElement("div", {
             style: { display: "grid", gridTemplateColumns: `repeat(${stari.length}, 1fr)`, gap: 7 }
-        }, stari.map(st => {
-            var ales = iasV === st.id, cul = IAS_CULOARE_STARE[st.id];
+        }, stari.map(id => {
+            var ales = iasV === id, cul = go[id].culoare;
             return o.default.createElement("button", {
-                key: st.id, type: "button", onClick: () => iasC(st.id),
+                key: id, type: "button", onClick: () => iasC(id),
                 "aria-pressed": ales,
                 style: {
                     display: "flex", flexDirection: "column", alignItems: "center",
@@ -6406,7 +6094,7 @@ function IasStare({ value: iasV, onChange: iasC, edit: iasE }) {
                         filter: ales ? `drop-shadow(0 0 6px color-mix(in srgb, ${cul} 55%, transparent))` : "none",
                         transition: "transform .18s cubic-bezier(.2,.9,.3,1), filter .18s ease"
                     }
-                }, o.default.createElement(IasSemn, { fel: st.id, size: 32, stins: !ales })),
+                }, o.default.createElement(IasSemn, { fel: id, size: 32, stins: !ales })),
                 o.default.createElement("span", {
                     style: {
                         fontSize: 10, lineHeight: 1.15, textAlign: "center",
@@ -6415,7 +6103,7 @@ function IasStare({ value: iasV, onChange: iasC, edit: iasE }) {
                         textShadow: ales ? `0 0 8px color-mix(in srgb, ${cul} 40%, transparent)` : "none",
                         transition: "color .18s ease"
                     }
-                }, st.scurt || st.nume))
+                }, go[id].scurt))
         })))
 }
 
@@ -6489,7 +6177,7 @@ function IasLocDomiciliu({ ales: iasAles, elev: iasE, punct: iasPunct, acasa: ia
    primește linkul în mesaj, ca să vadă exact unde vii — poate sta în altă parte
    decât știi tu. Fără ea, câmpul stă deschis; cu ea, un rând scurt și „Altă
    adresă". La ședință, adresa nouă se poate păstra și pe fișă. */
-function IasLocatieDomiciliu({ punct: iasP, deLa: iasDeLa, elev: iasE, acasa: iasAcasa, reper: iasR, onPunct: iasPune, peFisa: iasPeFisa, onPeFisa: iasPunePeFisa }) {
+function IasLocatieDomiciliu({ punct: iasP, deLa: iasDeLa, elev: iasE, reper: iasR, onPunct: iasPune, peFisa: iasPeFisa, onPeFisa: iasPunePeFisa }) {
     let [scrie, puneScrie] = (0, o.useState)(!1), [text, puneText] = (0, o.useState)(""), [stare, puneStare] = (0, o.useState)(""),
         E = o.default.createElement,
         citit = iasCitesteLoc(text, iasR),
@@ -6575,7 +6263,7 @@ function IasLoc({ value: iasV, onChange: iasC, locations: iasL, harta: iasH, ele
         iasElev || laEl ? o.default.createElement("div", { style: { marginBottom: 8 } },
             o.default.createElement(IasLocDomiciliu, { ales: laEl, elev: iasElev, punct: laEl ? iasPunct : null, acasa: iasAcasa, onAlege: iasC }),
             laEl && iasPunePunct ? o.default.createElement(IasLocatieDomiciliu, {
-                punct: iasPunct || iasPunctAcasa(iasElev), deLa: iasPunct ? "sedinta" : "fisa", elev: iasElev, acasa: iasAcasa,
+                punct: iasPunct || iasPunctAcasa(iasElev), deLa: iasPunct ? "sedinta" : "fisa", elev: iasElev,
                 reper: iasReper({ locations: toate }), onPunct: iasPunePunct, peFisa: iasPeFisa, onPeFisa: iasPunePeFisa
             }) : null) : null,
 
@@ -6846,7 +6534,8 @@ function iasZiPentruElev(x, setari, din, pana, azi, acumMin) {
    Cine vine la perfecționare are deja permis: e activ sau în așteptare.
    Fără setări (sau fără săptămână), grupa e cea din Elevi. */
 function iasGrupaElev(x, setari, sapt, sesiuni) {
-    if (!x) return "";
+    /* dosarul vechi nu e încă un om: elevul e numărat o dată, pe dosarul de acum */
+    if (!x || x.dosarInchis) return "";
     if (x.withdrawn) return "retrasi";
     if (x.examResult === "promovat" && !x.perfectionare) return "promovati";
     if (ho(x)) return "asteptare";
@@ -6941,7 +6630,7 @@ function iasStatisticaElevi(elevi, azi, setari, sesiuni) {
         }
     });
     return {
-        total: L.length, grupe, etape, sapt,
+        total: L.filter(x => !x.dosarInchis).length, grupe, etape, sapt,
         dupaExamen: grupe.asteptare.filter(x => ho(x)).length,
         pastrati: setari && sesiuni ? grupe.asteptare.filter(x => !ho(x) && iasTinutDeoparte(x, sesiuni, setari)).length : 0,
         perf: grupe.activi.filter(x => x.perfectionare).length,
@@ -7306,7 +6995,7 @@ function IasElevii({ open: iasDeschis, data: n, onClose: iasInchide, onOpenStude
                 "Niciun elev încă. Când adaugi elevi, aici vezi cum stă toată școala ta.") :
             E(o.default.Fragment, null,
                 /* 1. Inelul */
-                E("div", { className: "bg-white rounded-xl border border-slate-200 px-3.5 pt-3 pb-3.5 mb-5" },
+                E("div", { className: "bg-white rounded-xl border border-slate-200 px-3.5 pt-3 mb-5" },
                     /* Grupele sunt pe acum: activ = îl poți programa în săptămâna asta. */
                     S.sapt ? E("div", { className: "text-xs text-center mb-2.5", style: { color: "var(--muted)" }, "data-ias-stat-saptamana": "" },
                         S.sapt.urmatoare ? "Săptămâna care vine" : "Săptămâna în curs", " · ",
@@ -7341,7 +7030,7 @@ function IasElevii({ open: iasDeschis, data: n, onClose: iasInchide, onOpenStude
                     g ? E("div", { style: { marginTop: 12 } }, E(IasListaStat, { elevi: S.grupe[g.id], fel: g.id, n, cul: g.cul, onFisa: iasFisa })) : null),
                 /* 2. Drumul spre permis */
                 titlu("Drumul spre permis", "atinge o bornă"),
-                E("div", { className: "bg-white rounded-xl border border-slate-200 px-2.5 pt-2.5 pb-3 mb-5" },
+                E("div", { className: "bg-white rounded-xl border border-slate-200 px-2.5 pb-3 mb-5" },
                     E(IasDrumPermis, { S, n, aleasa: iasEtapa, onAlege: iasAlegeEtapa, onFisa: iasFisa, pornit: iasPornit })),
                 /* 3. Examenele */
                 titlu("La examene", "din toate susținerile"),
@@ -7485,16 +7174,13 @@ function zk({
         [iasStat, iasCereStat] = (0, o.useState)(!1),
         [iasTab, iasPuneTab] = (0, o.useState)(iasTabAcasa.ales);
     let l = Be(),
-        u = l.slice(0, 7),
         d = n.sessions.filter(z => z.date === l && z.status !== "cancelled").sort((z, q) => z.startMin - q.startMin),
         f = Gi(Ue(l)),
         p = ft(f),
         c = ft(pn(f, 6)),
         m = n.sessions.filter(z => z.date >= p && z.date <= c && z.status !== "cancelled").length,
-        g = Ww(n.sessions, n.settings, u),
-        v = (z, q) => (z.date + Se(z.startMin)).localeCompare(q.date + Se(q.startMin)),
-        w = n.sessions.filter(z => (z.status === "scheduled" || z.status === "pending") && z.date < l).sort(v),
-        x = n.sessions.filter(z => z.status === "pending" && z.date >= l).sort(v),
+        w = n.sessions.filter(z => (z.status === "scheduled" || z.status === "pending") && z.date < l).sort(iasDupaZiSiOra),
+        x = n.sessions.filter(z => z.status === "pending" && z.date >= l).sort(iasDupaZiSiOra),
         h = w.length,
         y = x.length,
         _ = w[0],
@@ -7538,8 +7224,7 @@ function zk({
         X = z => n.students.find(q => q.id === z)?.name || "Elev \u0219ters",
         R = Ue(l),
         K = `${Tw[R.getDay()]}, ${R.getDate()} ${yo[R.getMonth()]} ${R.getFullYear()}`,
-        ne = lk(n.students, n.sessions, l),
-        Y = h > 0 || y > 0 || M.length > 0 || S.length > 0 || ne.length > 0;
+        ne = lk(n.students, n.sessions, l);
 
     function J({
         label: z,
@@ -7583,9 +7268,11 @@ function zk({
         iasProv = n.students.filter(iasProvizoriu),
         iasTeoAzi = S.filter(x => x.kind === "teoretic" && x.date === l),
         iasSpala = iasExamenMaine(n, l).length > 0 && !iasSpalatPus(n, l),
+        iasNrElevi = n.students.filter(x => !x.dosarInchis).length,
+        iasExpira = iasDosareAproape(n, l),
         /* Numărul de pe filă numără lucrurile, nu rândurile: 3 ședințe care
            așteaptă confirmare fac 3, chiar dacă stau pe un singur rând. */
-        iasNrAtentie = y + h + iasTeoAzi.length + (iasSpala ? 1 : 0) + ne.length,
+        iasNrAtentie = y + h + iasTeoAzi.length + (iasSpala ? 1 : 0) + iasExpira.length + ne.length,
         iasExPr = S.filter(x => x.kind === "practic"),
         iasExTe = S.filter(x => x.kind === "teoretic"),
         iasTaburi = [
@@ -7627,7 +7314,7 @@ function zk({
            deschide ceva. */
         onClick: () => iasCereStat(!0),
         "data-ias-card-elevi": "",
-        "aria-label": `${iasCu(n.students.length, "elev", "elevi")} — vezi statistica`,
+        "aria-label": `${iasCu(iasNrElevi, "elev", "elevi")} — vezi statistica`,
         className: "relative bg-white rounded-xl border border-slate-200 px-2 py-3 text-center active:scale-95 transition-transform"
     }, o.default.createElement("svg", {
         width: 12, height: 10, viewBox: "0 0 12 10", "aria-hidden": "true",
@@ -7637,7 +7324,7 @@ function zk({
         o.default.createElement("rect", { x: 9.4, y: 0, width: 2.6, height: 10, rx: 1, fill: "currentColor" })),
         o.default.createElement("div", {
         className: "font-mono-time text-lg font-semibold text-slate-900"
-    }, n.students.length), o.default.createElement("div", {
+    }, iasNrElevi), o.default.createElement("div", {
         className: "text-xs text-slate-400 mt-0.5"
     }, "elevi")), o.default.createElement("div", {
         className: "bg-white rounded-xl border border-slate-200 px-2 py-3 text-center"
@@ -7760,7 +7447,19 @@ function zk({
     }, iasCu(h, "ședință trecută fără status final", "ședințe trecute fără status final")), o.default.createElement(un, {
         size: 15,
         className: "text-amber-600 shrink-0"
-    })), ne.map(z => o.default.createElement("button", {
+    })), iasExpira.map(({ elev: z, exp: q }) => o.default.createElement("button", {
+        /* Dosarul e valabil un an de la absolvire; după aceea, omul reia școala.
+           Se anunță din timp, cât mai e loc de un examen. */
+        key: "dosar-" + z.id, "data-ias-dosar-expira": z.id,
+        onClick: () => i(z.id),
+        className: "w-full flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left",
+        style: { background: "var(--accent-soft)", border: "1px solid var(--accent-line)" }
+    }, o.default.createElement(Xn, { size: 15, className: "shrink-0", style: { color: "var(--accent-ink)" } }),
+        o.default.createElement("span", { className: "flex-1 min-w-0" },
+            o.default.createElement("span", { className: "block text-sm font-medium truncate", style: { color: "var(--accent-ink)" } }, `Dosarul lui ${z.name}`),
+            o.default.createElement("span", { className: "block text-xs", style: { color: "var(--muted)" } },
+                (z.examDate || "") > q.pana ? `Examenul din ${qe(z.examDate)} e dup\u0103 expirare (${qe(q.pana)})` : iasDosarSpus(q) + (q.estimat ? " \xB7 socotit" : ""))),
+        o.default.createElement(un, { size: 15, className: "shrink-0", style: { color: "var(--accent-ink)" } }))), ne.map(z => o.default.createElement("button", {
         key: z.reminder.id,
         onClick: () => i(z.student.id),
         className: "w-full flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left border",
@@ -7825,7 +7524,7 @@ function zk({
                     /* Fișa se deschide după identificatorul elevului, nu după obiectul lui:
                        aplicația ține minte cine e deschis printr-un id. */
                     onClick: () => iasLaExamene && iasLaExamene(z.elev.id),
-                    className: "w-full flex items-center gap-2 px-3.5 py-2.5 text-left active:opacity-70"
+                    className: "w-full flex items-center gap-2 px-3.5 py-2.5 text-left"
                 },
                     o.default.createElement("span", { className: "flex-1 min-w-0" },
                         o.default.createElement("span", {
@@ -7843,7 +7542,7 @@ function zk({
             }, iasProv.map(z => o.default.createElement("button", {
                     key: z.id,
                     onClick: () => iasLaScolarizare && iasLaScolarizare(z.id),
-                    className: "w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left active:opacity-70"
+                    className: "w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left"
                 },
                     o.default.createElement("span", { className: "shrink-0" }, o.default.createElement(IasSemnProvizoriu, { size: 16 })),
                     o.default.createElement("span", { className: "flex-1 min-w-0" },
@@ -7879,20 +7578,12 @@ function zk({
         (() => {
             /* În ordinea promovării, cel mai proaspăt în cap — nu alfabetic.
                Lista asta se citește ca o cronică: „cine a luat permisul de
-               curând", nu „unde e Popescu". La examenele picate data se golește
-               pentru reprogramare, așa că luăm ziua din istoric dacă e acolo;
-               cine n-are nicio dată cade la coadă, după nume. */
-            let iasCand = (x) => {
-                if ((x.examDate || "").trim()) return x.examDate;
-                let ale = (Array.isArray(x.examIstoric) ? x.examIstoric : [])
-                    .filter(y => y && y.fel === "practic" && y.rezultat === "promovat" && y.data)
-                    .map(y => y.data).sort();
-                return ale.length ? ale[ale.length - 1] : ""
-            };
+               curând", nu „unde e Popescu". Cine n-are nicio dată cade la
+               coadă, după nume. */
             let iasLista = n.students.filter(x => x.examResult === "promovat" && !x.withdrawn)
                 .sort((x, y) => {
-                    let a2 = iasCand(x), b2 = iasCand(y);
-                    if (a2 !== b2) return (b2 || "").localeCompare(a2 || "");
+                    let a2 = iasZiPermis(x), b2 = iasZiPermis(y);
+                    if (a2 !== b2) return b2.localeCompare(a2);
                     return (x.name || "").localeCompare(y.name || "", "ro")
                 });
             if (!iasLista.length) return o.default.createElement("div", {
@@ -7909,7 +7600,7 @@ function zk({
                     }, x.name),
                     o.default.createElement("span", {
                         className: "block text-xs text-slate-400 truncate"
-                    }, [x.group ? `gr. ${x.group}` : "", x.examDate ? qe(x.examDate) : ""].filter(Boolean).join(" \xB7 "))),
+                    }, [x.group ? `gr. ${x.group}` : "", iasZiPermis(x) && qe(iasZiPermis(x))].filter(Boolean).join(" \xB7 "))),
                 o.default.createElement("span", {
                     className: "text-xs font-medium px-2 py-0.5 rounded-full shrink-0",
                     style: { background: "var(--ok-soft)", color: "var(--ok)", border: "1px solid var(--ok-line)" }
@@ -7975,7 +7666,7 @@ function zk({
     (() => {
         let iasN = iasNotitaDeCard(z, n.students.find(iasE => iasE.id === z.studentId));
         return iasN ? o.default.createElement("div", {
-            className: "flex-1 min-w-0 px-2.5 self-center",
+            className: "flex-1 min-w-0 px-2.5",
             style: { maxWidth: 240, minWidth: 36 }
         }, o.default.createElement("span", {
             className: "block text-xs truncate",
@@ -8054,19 +7745,7 @@ function Ok({
     if (!n || e == null) return null;
     let u = [];
     for (let d = e; d < e + 60 && d + a <= i; d += t) u.push(d);
-    return o.default.createElement("div", {
-        className: "fixed inset-0 flex items-center justify-center px-6 ecran-peste",
-        style: {
-            zIndex: Wt.dialog
-        }
-    }, o.default.createElement("div", {
-        className: "absolute inset-0 bg-slate-900/50 fade-anim",
-        onClick: PA
-    }), o.default.createElement("div", {
-        className: "relative bg-white rounded-2xl shadow-2xl p-4 w-full max-w-sm fade-anim"
-    }, o.default.createElement("h3", {
-        className: "font-semibold text-slate-900 mb-0.5"
-    }, "Ora ", Se(e)), o.default.createElement("p", {
+    return o.default.createElement(IasCasuta, { titlu: "Ora " + Se(e), spatiu: "p-4" }, o.default.createElement("p", {
         className: "text-xs text-slate-400 mb-3"
     }, "Alege minutul de început. Ședința ține ", iasCu(a, "minut", "minute"), "."), o.default.createElement("div", {
         className: "grid grid-cols-4 gap-1.5 max-h-64 overflow-y-auto"
@@ -8086,7 +7765,7 @@ function Ok({
     }, "Nu mai \xEEncape nicio \u0219edin\u021B\u0103 \xEEn ora asta."), o.default.createElement("button", {
         onClick: s,
         className: "w-full py-2.5 mt-3 rounded-xl border border-slate-200 text-slate-600 text-sm"
-    }, "Renun\u021B\u0103")))
+    }, "Renun\u021B\u0103"))
 }
 
 /* ============ MUTAREA ȘEDINȚELOR PRIN TRAGERE ============
@@ -8097,7 +7776,9 @@ function Ok({
    • pe o oră liberă: se mută doar ea; golul rămas în urmă rămâne gol;
    • pe o oră liberă, dar prea aproape de alta: cea pe care ar călca-o se dă
      la o parte doar cât trebuie (11:30 dusă la 9:00 → cea de la 10:00 trece la
-     10:30), iar dacă o împinge și ea pe următoarea, la fel mai departe.
+     10:30), iar dacă o împinge și ea pe următoarea, la fel mai departe;
+   • într-o pauză prea mică pentru ea, între două ședințe: începe odată cu
+     pauza, iar cele de după coboară cât trebuie ca să încapă toate.
    Mutările stau întâi într-o ciornă: se văd în calendar, se dau înapoi pas
    cu pas, iar în program intră abia la „Salvează" — toate odată sau niciuna.
    Elevii se anunță doar după salvare și doar cei mutați cu adevărat.
@@ -8136,7 +7817,7 @@ function iasMutareLoc(stare, data, sesZi, ses, start, ignor, doarSuprapuneri) {
         if (start < pz.startMin || start + d > pz.endMin) return "În afara programului (" + Se(pz.startMin) + "–" + Se(pz.endMin) + ").";
         var bl = bf(b0(set, data), start, d);
         if (bl) return bl.pauza ? "Peste pauza ta (" + bl.note + ")." : "Peste un interval marcat indisponibil" + (bl.note ? " (" + bl.note + ")" : "") + ".";
-        var ex = y0(v0(stare.students, data), start, d);
+        var ex = bf(v0(stare.students, data), start, d);
         if (ex) return "Peste examenul practic al lui " + ex.student.name + ".";
     }
     var alta = sesZi.find(function (x) {
@@ -8154,8 +7835,10 @@ function iasMutareLoc(stare, data, sesZi, ses, start, ignor, doarSuprapuneri) {
    în jos, lipite una de alta; dacă în partea aceea nu e loc (începe programul,
    s-a terminat ziua), se încearcă toate în jos, apoi toate în sus. Ședințele
    care nu se pot muta, intervalele indisponibile, pauzele și examenele practice
-   se sar. Întoarce { idȘedință: oraNouă }, sau null dacă nu încap. */
-function iasImpinge(stare, data, sesZi, A, start) {
+   se sar. Cu „prag", hotărârea e luată: cele care încep de la ora aceea încolo
+   coboară, celelalte urcă. Întoarce { idȘedință: oraNouă }, sau null dacă nu
+   încap. */
+function iasImpinge(stare, data, sesZi, A, start, pragOra) {
     var set = stare.settings, dA = or(A, set), sfarsit = start + dA,
         mobile = sesZi.filter(function (s) { return s.id !== A.id && iasSeMuta(s) }),
         ignor = mobile.map(function (s) { return s.id }).concat([A.id]),
@@ -8196,10 +7879,40 @@ function iasImpinge(stare, data, sesZi, A, start) {
             }) ? null : harta
         },
         calca = function (x) { return bu(start, dA, x.startMin, or(x, set)) };
+    if (pragOra != null) return incearca(function (x) { return x.startMin >= pragOra });
     return incearca(function (x) {
         return x.startMin >= start || calca(x) && x.startMin + or(x, set) - start > sfarsit - x.startMin
     }) || incearca(function (x) { return x.startMin >= start || calca(x) })
         || incearca(function (x) { return x.startMin >= start && !calca(x) })
+}
+
+/* Pauzele zilei în care ședința A n-ar încăpea fără să se dea cineva la o
+   parte: { a, b } = de când până când. Locul din care pleacă A e socotit liber.
+   Pauza trebuie să aibă lângă ea măcar o ședință de-a ta care se poate muta. */
+function iasPauzeMici(stare, data, sesZi, A) {
+    var set = stare.settings, dA = or(A, set), pz = iasProgramZi(set, data), pana = pz.startMin, inainte = !1, L = [];
+    sesZi.filter(function (s) { return s.id !== A.id && !s.otherInstructor })
+        .map(function (s) { return { a: s.startMin, b: s.startMin + or(s, set), muta: iasSeMuta(s) } })
+        .concat(b0(set, data).concat(v0(stare.students, data)).map(function (z) { return { a: z.start, b: z.end } }), [{ a: pz.endMin, b: pz.endMin }])
+        .sort(function (x, y) { return x.a - y.a || x.b - y.b })
+        .forEach(function (z) {
+            if (z.a > pana && z.a - pana < dA && (inainte || z.muta)) L.push({ a: pana, b: z.a });
+            if (z.b >= pana) pana = z.b, inainte = !!z.muta
+        });
+    return L
+}
+
+/* Cum intră A într-o pauză prea mică: pornește odată cu pauza, iar cele de după
+   coboară. Când jos nu mai e loc (s-a terminat ziua, urmează un examen), A se
+   termină odată cu pauza și urcă cele dinainte. Oricum ar fi, rămâne între ele. */
+function iasInPauza(stare, data, sesZi, A, pauza) {
+    var d = or(A, stare.settings), harta = null, start = null,
+        mobile = sesZi.filter(function (s) { return s.id === A.id || iasSeMuta(s) }).map(function (s) { return s.id });
+    [[pauza.a, pauza.a], [pauza.b - d, pauza.b]].forEach(function (v) {
+        if (harta || iasMutareLoc(stare, data, sesZi, A, v[0], mobile, !1)) return;
+        harta = iasImpinge(stare, data, sesZi, A, v[0], v[1]), start = v[0]
+    });
+    return harta ? { start: start, harta: harta } : null
 }
 
 /* O mutare încercată peste ciorna de acum. Întoarce harta nouă — doar ce
@@ -8208,7 +7921,7 @@ function iasMutareIncearca(stare, data, harta, idA, tinta) {
     var set = stare.settings,
         sesZi = iasCuHarta(stare.sessions.filter(function (s) { return s.date === data && s.status !== "cancelled" }), data, harta),
         A = sesZi.find(function (s) { return s.id === idA }),
-        nou = Object.assign({}, harta || {}), motiv = null, cu = null, impinse = null;
+        nou = Object.assign({}, harta || {}), motiv = null, cu = null, impinse = null, start = tinta && tinta.start;
     if (!A || !tinta) return { motiv: "", harta: harta };
     if (tinta.fel === "schimb") {
         cu = sesZi.find(function (s) { return s.id === tinta.cu }) || null;
@@ -8222,10 +7935,15 @@ function iasMutareIncearca(stare, data, harta, idA, tinta) {
         nou[A.id] = cu.startMin, nou[cu.id] = A.startMin
     } else if (tinta.fel === "liber") {
         if (tinta.start === A.startMin) return { motiv: "", acasa: !0, harta: harta };
-        var mobile = sesZi.filter(function (s) { return s.id === A.id || iasSeMuta(s) }).map(function (s) { return s.id });
-        motiv = iasMutareLoc(stare, data, sesZi, A, tinta.start, mobile, !1);
+        var pauza = iasPauzeMici(stare, data, sesZi, A).find(function (z) { return z.a === tinta.start }),
+            intra = pauza && iasInPauza(stare, data, sesZi, A, pauza),
+            mobile = sesZi.filter(function (s) { return s.id === A.id || iasSeMuta(s) }).map(function (s) { return s.id });
+        motiv = intra ? null : iasMutareLoc(stare, data, sesZi, A, tinta.start, mobile, !1);
         nou[A.id] = tinta.start;
-        if (!motiv && iasMutareLoc(stare, data, sesZi, A, tinta.start, [A.id], !0)) {
+        if (intra) {
+            start = nou[A.id] = intra.start, impinse = intra.harta;
+            Object.keys(impinse).forEach(function (id) { nou[id] = impinse[id] })
+        } else if (!motiv && iasMutareLoc(stare, data, sesZi, A, tinta.start, [A.id], !0)) {
             impinse = iasImpinge(stare, data, sesZi, A, tinta.start);
             if (impinse) Object.keys(impinse).forEach(function (id) { nou[id] = impinse[id] });
             else motiv = iasMutareLoc(stare, data, sesZi, A, tinta.start, [A.id], !0).replace(/\.$/, "") + ", care n-are unde să se dea la o parte."
@@ -8233,7 +7951,7 @@ function iasMutareIncearca(stare, data, harta, idA, tinta) {
     }
     if (motiv) return { motiv: motiv, harta: harta, cu: cu };
     stare.sessions.forEach(function (s) { nou[s.id] != null && s.date === data && s.startMin === nou[s.id] && delete nou[s.id] });
-    return { motiv: null, harta: nou, cu: cu, impinse: impinse }
+    return { motiv: null, harta: nou, cu: cu, impinse: impinse, start: start }
 }
 
 /* Ce s-a mutat cu adevărat față de programul salvat. */
@@ -8490,6 +8208,7 @@ function iasTrageActiveaza() {
     st.dy = st.y0 - r.top;
     st.sc = iasTrageDerulant(st.el);
     st.m = iasTrageMasoara(st);
+    st.pauze = c.pauze(st.id);
     var rad = document.querySelector("[data-skin]") || document.body,
         g = st.el.cloneNode(!0),
         l = document.createElement("div");
@@ -8538,7 +8257,13 @@ function iasTrageTinta(st) {
             aproape = Math.min(24, a.pas * .8),
             lovA = m.ses.filter(function (s) { return s.id !== st.id && x >= s.b.l && x <= s.b.r && (s.start === ora || Math.abs(s.start - min) <= aproape) })
                 .sort(function (p, q) { return Math.abs(p.start - min) - Math.abs(q.start - min) })[0];
-        return lovA ? { fel: "schimb", cu: lovA.id } : { fel: "liber", start: ora }
+        if (lovA) return { fel: "schimb", cu: lovA.id };
+        /* Ținută deasupra unei pauze mai scurte decât ea, marginea de sus îi
+           trece peste ședința dinainte. Când mijlocul ei sau degetul e pe
+           pauză, acolo o vrei, nu peste cea dinainte. */
+        var deget = a.s + (y - a.b.t) / a.px * 60,
+            pauza = st.pauze.filter(function (z) { return ora < z.a && ora + z.d > z.a && (min + z.d / 2 >= z.a || deget >= z.a && deget <= z.b) }).pop();
+        return { fel: "liber", start: pauza ? pauza.a : ora }
     }
     var lov = m.ses.find(function (s) { return s.id !== st.id && x >= s.b.l && x <= s.b.r && y >= s.b.t && y <= s.b.b });
     if (lov) return { fel: "schimb", cu: lov.id };
@@ -8726,14 +8451,14 @@ function IasMutariFereastra({ stare: n, ma: M, onSchimba: iasSchimba, onInchide:
             }, iasEtich)
         };
     return E("div", {
-        className: "fixed inset-0 flex items-end sm:items-center justify-center ecran-peste",
+        className: "fixed inset-0 flex items-end justify-center ecran-peste",
         "data-ias-mutari": M.etapa,
         style: { zIndex: Wt.notify }
     }, E("div", {
         className: "absolute inset-0 bg-slate-900/50 fade-anim",
         onClick: () => iasConf ? iasInchide() : null
     }), E("div", {
-        className: "relative bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full sm:max-w-md fade-anim flex flex-col",
+        className: "relative bg-white shadow-2xl w-full fade-anim flex flex-col",
         style: { maxHeight: "88vh" }
     }, E("div", { className: "px-5 pt-5 pb-3" },
         E("h3", { className: "font-semibold text-slate-900" }, iasConf ? "Salvezi mut\u0103rile?" : "Mut\u0103rile sunt salvate"),
@@ -8782,7 +8507,7 @@ function IasMutariFereastra({ stare: n, ma: M, onSchimba: iasSchimba, onInchide:
                         type: "button",
                         "data-ias-mutare-mesaj": m.id,
                         onClick: () => iasPuneDeschise({ ...iasDeschise, [m.id]: !iasDesc }),
-                        className: "text-xs mt-1.5 underline",
+                        className: "text-xs mt-1.5",
                         style: { color: "var(--muted)" }
                     }, iasDesc ? "Ascunde mesajul" : "Vezi sau schimb\u0103 mesajul") : null,
                     iasDesc && iasTel && !iasGata ? E("textarea", {
@@ -8799,7 +8524,7 @@ function IasMutariFereastra({ stare: n, ma: M, onSchimba: iasSchimba, onInchide:
                     !iasConf && iasTel && !iasGata && !iasAles ? E("button", {
                         type: "button",
                         onClick: () => iasSchimba({ ...M, alese: { ...M.alese, [m.id]: !0 } }),
-                        className: "text-xs mt-1.5 underline",
+                        className: "text-xs mt-1.5",
                         style: { color: "var(--muted)" }
                     }, "Nebifat \u2014 anun\u021B\u0103-l totu\u0219i") : null)))
         })),
@@ -8814,8 +8539,8 @@ function IasMutariFereastra({ stare: n, ma: M, onSchimba: iasSchimba, onInchide:
                 E("button", {
                     type: "button", disabled: iasLucru, "data-ias-mutari-salveaza": "",
                     onClick: () => { iasPuneLucru(!0), iasSalveaza() },
-                    className: "flex-[2] py-3 rounded-xl text-sm font-semibold",
-                    style: { background: "var(--accent)", color: "#2a1800", opacity: iasLucru ? .6 : 1 }
+                    className: "py-3 rounded-xl text-sm font-semibold",
+                    style: { flex: "2 1 0%", background: "var(--accent)", color: "#2a1800", opacity: iasLucru ? .6 : 1 }
                 }, "Salveaz\u0103 mut\u0103rile"))
             : E("div", { className: "flex flex-col gap-2" },
                 iasUrm ? E("a", {
@@ -8860,12 +8585,7 @@ function Hk({
            deschid butoanele de aici, doar că fără drumul până la ele. */
         let iasCe = iasSpalat.alt;
         iasSpalat.alt = "";
-        iasCe === "bloc" && l({
-            allDay: !1,
-            startMin: n.settings.startMin,
-            endMin: Math.min(1440, n.settings.startMin + 180),
-            note: ""
-        });
+        iasCe === "bloc" && l(iasIntervalNou(n.settings));
         iasCe === "ocupat" && iasCereOcupat(!0)
     }, []);
     let [iasVedere, iasPuneVedere] = (0, o.useState)(iasVedereZiCitita);
@@ -8935,7 +8655,7 @@ function Hk({
         x.forEach(O => { if (A.indexOf(O.startMin) < 0) A.push(O.startMin) });
         A.sort((O, N) => O - N);
         return A
-    })(), M = Ue(r).getDay(), S = n.settings.workDays.includes(M), k = A => n.students.find(O => O.id === A)?.name || "Elev \u0219ters", E = (0, o.useMemo)(() => ok(n, r), [n, r]), B = -1e9, $ = r >= Be() && r <= ft(pn(new Date, RA)), G = (0, o.useMemo)(() => v0(n.students, r), [n.students, r]),
+    })(), M = Ue(r).getDay(), S = n.settings.workDays.includes(M), k = A => n.students.find(O => O.id === A)?.name || "Elev \u0219ters", E = (0, o.useMemo)(() => ok(n, r), [n, r]), $ = r >= Be() && r <= ft(pn(new Date, RA)), G = (0, o.useMemo)(() => v0(n.students, r), [n.students, r]),
         /* Sugestiile zilei, aceleași în listă și pe axă: pe orele la care
            fiecare elev chiar poate, câte cel mult doi la aceeași oră. */
         iasSugZi = (0, o.useMemo)(() => $ && E.length && b.length
@@ -8983,11 +8703,15 @@ function Hk({
     };
     iasTrag.ctx = {
         poate: iasId => !iasAltaZi && iasSeMuta(x.find(A => A.id === iasId)),
+        pauze: iasId => {
+            let iasZi = iasCuHarta(n.sessions.filter(A => A.date === r && A.status !== "cancelled"), r, iasHartaZi), A = iasZi.find(O => O.id === iasId);
+            return A ? iasPauzeMici(n, r, iasZi, A).map(z => ({ ...z, d: or(A, n.settings) })) : []
+        },
         evalueaza: (iasId, iasT) => {
             if (!iasT) return null;
             let A = x.find(O => O.id === iasId), iasD = A ? or(A, n.settings) : h,
                 R = iasMutareIncearca(n, r, iasHartaZi, iasId, iasT),
-                iasSt = iasT.fel === "schimb" ? (R.cu ? R.cu.startMin : null) : iasT.start;
+                iasSt = iasT.fel === "schimb" ? (R.cu ? R.cu.startMin : null) : R.start != null ? R.start : iasT.start;
             return {
                 fel: iasT.fel, cu: iasT.cu, start: iasT.start, harta: R.harta, motiv: R.motiv, acasa: R.acasa, impinse: R.impinse,
                 ora: iasSt != null ? `${Se(iasSt)} \u2013 ${Se(iasSt + iasD)}` : "\u2014",
@@ -9039,14 +8763,14 @@ function Hk({
         },
         iasEra = Y => iasMutatDe[Y.id] != null && !iasTr ? o.default.createElement("span", {
             "data-ias-era": Se(iasMutatDe[Y.id]),
-            className: "ml-1.5 shrink-0 font-sans",
+            className: "ml-1.5 shrink-0",
             style: { color: "var(--accent-ink)" }
         }, "\xB7 era ", Se(iasMutatDe[Y.id])) : iasEvT && iasEvT.fel === "schimb" && iasEvT.cu === Y.id && !iasEvT.motiv ? o.default.createElement("span", {
-            className: "ml-1.5 shrink-0 font-sans font-semibold",
+            className: "ml-1.5 shrink-0 font-semibold",
             style: { color: "var(--accent-ink)" }
         }, "\u2194 trece la ", Se((x.find(O => O.id === iasTr.id) || {}).startMin)) : iasImpinse[Y.id] != null ? o.default.createElement("span", {
             "data-ias-impinsa": Se(iasImpinse[Y.id]),
-            className: "ml-1.5 shrink-0 font-sans font-semibold",
+            className: "ml-1.5 shrink-0 font-semibold",
             style: { color: "var(--accent-ink)" }
         }, iasImpinse[Y.id] > (x.find(O => O.id === Y.id) || {}).startMin ? "\u2193" : "\u2191", " trece la ", Se(iasImpinse[Y.id])) : null;
     return o.default.createElement("div", {
@@ -9083,8 +8807,7 @@ function Hk({
                 o.default.createElement("button", {
                     type: "button",
                     onClick: () => {
-                        try { navigator.clipboard.writeText(iasT) } catch (x) {}
-                        iasCereOcupat(!1)
+                        iasCopiazaText(iasT), iasCereOcupat(!1)
                     },
                     className: "flex-1 py-3 rounded-xl font-medium text-sm border border-slate-200 text-slate-700"
                 }, "Copiaz\u0103"),
@@ -9108,8 +8831,9 @@ function Hk({
                     o.default.createElement("option", { value: 21 }, "trei s\u0103pt\u0103m\xE2ni"),
                     o.default.createElement("option", { value: 30 }, "o lun\u0103"))),
             o.default.createElement("div", {
-                className: "rounded-xl px-3.5 py-3 text-sm whitespace-pre-line",
-                style: { background: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)" }
+                /* pe rânduri, cum pleacă mesajul */
+                className: "rounded-xl px-3.5 py-3 text-sm",
+                style: { background: "var(--surface)", border: "1px solid var(--line)", color: "var(--ink)", whiteSpace: "pre-line" }
             }, iasT),
             o.default.createElement("p", {
                 className: "text-xs mt-2.5", style: { color: "var(--muted-2)" }
@@ -9426,8 +9150,11 @@ function Hk({
         className: "font-medium"
     }, "Indisponibil"), " \xB7 ", A.allDay ? "toat\u0103 ziua" : `${Se(A.start)}\u2013${Se(A.end)}`, A.note ? o.default.createElement("span", {
         className: "text-slate-400"
-    }, " \xB7 ", A.note) : null), o.default.createElement("button", {
+    }, " \xB7 ", A.note) : null),
+    /* pauza de masă vine din Setări și nu se șterge de aici */
+    A.pauza ? null : o.default.createElement("button", {
         onClick: () => g(A.id),
+        "aria-label": "\u0218terge intervalul",
         className: "p-1.5 text-slate-400 shrink-0"
     }, o.default.createElement(pa, {
         size: 15
@@ -9451,29 +9178,9 @@ function Hk({
         className: "grid grid-cols-2 gap-3"
     }, o.default.createElement(xe, {
         label: "De la"
-    }, o.default.createElement("select", {
-        className: ie,
-        value: s.startMin,
-        onChange: A => l({
-            ...s,
-            startMin: Number(A.target.value)
-        })
-    }, mu.map(A => o.default.createElement("option", {
-        key: A,
-        value: A
-    }, Se(A))))), o.default.createElement(xe, {
+    }, o.default.createElement(IasOra, { valoare: s.startMin, onAlege: A => l({ ...s, startMin: A }) })), o.default.createElement(xe, {
         label: "P\xE2n\u0103 la"
-    }, o.default.createElement("select", {
-        className: ie,
-        value: s.endMin,
-        onChange: A => l({
-            ...s,
-            endMin: Number(A.target.value)
-        })
-    }, mu.map(A => o.default.createElement("option", {
-        key: A,
-        value: A
-    }, Se(A)))))), o.default.createElement(xe, {
+    }, o.default.createElement(IasOra, { valoare: s.endMin, onAlege: A => l({ ...s, endMin: A }) }))), o.default.createElement(xe, {
         label: "Motiv (op\u021Bional)"
     }, o.default.createElement("input", {
         className: ie,
@@ -9483,25 +9190,12 @@ function Hk({
             note: A.target.value
         }),
         placeholder: "Ex: revizie ma\u0219in\u0103"
-    })), o.default.createElement("div", {
-        className: "flex gap-2"
-    }, o.default.createElement("button", {
-        onClick: () => l(null),
-        className: "flex-1 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
-    }, "Renun\u021B\u0103"), o.default.createElement("button", {
-        onClick: m,
-        className: "flex-1 py-2 rounded-lg bg-slate-900 text-white text-sm"
-    }, "Salveaz\u0103"))) : o.default.createElement("div", {
+    })), o.default.createElement(IasPereche, { onRenunta: () => l(null), onSalveaza: m })) : o.default.createElement("div", {
         /* Cele două opțiuni ale zilei stau împreună, pe un rând: înainte erau
            două bare late, una deasupra săptămânii și una dedesubt. */
         className: "flex gap-2"
     }, o.default.createElement("button", {
-        onClick: () => l({
-            allDay: !1,
-            startMin: n.settings.startMin,
-            endMin: Math.min(1440, n.settings.startMin + 180),
-            note: ""
-        }),
+        onClick: () => l(iasIntervalNou(n.settings)),
         className: "flex-1 min-w-0 py-2.5 rounded-xl border border-dashed border-slate-300 text-slate-500 text-xs flex items-center justify-center gap-1.5"
     }, o.default.createElement(Xn, {
         size: 14, className: "shrink-0"
@@ -9513,8 +9207,7 @@ function Hk({
         size: 14, className: "shrink-0"
     }), "C\xE2nd sunt ocupat"))),
     (() => {
-        let A = KA(x, n.settings),
-            O = x.filter(N => (N.status === "scheduled" || N.status === "pending") && N.location).sort((N, C) => N.startMin - C.startMin)[0];
+        let O = x.filter(N => (N.status === "scheduled" || N.status === "pending") && N.location).sort((N, C) => N.startMin - C.startMin)[0];
         /* Traseul zilei a fost scos: presupunea un drum de făcut între toate
            punctele, ca la un curier. Munca merge altfel — iei un elev, faci ora
            pe unde e nevoie, îl lași și te duci la următorul. Singurul drum care
@@ -9538,10 +9231,10 @@ function Hk({
         }, "Urm\u0103toarea \xB7 ", Se(O.startMin))))
     })(), o.default.createElement("div", {
         /* Lista sau axa: același lucru, văzut altfel. Lista e cea de până acum. */
-        className: "px-4 mb-2 flex items-center justify-end gap-2"
+        className: "px-4 mb-2 flex items-center gap-2"
     }, iasSfat ? o.default.createElement("span", {
         "data-ias-sfat-tragere": "",
-        className: "text-xs mr-auto min-w-0 truncate",
+        className: "text-xs min-w-0 truncate",
         style: { color: "var(--muted-2)" }
     }, iasMouseFin() ? "Trage o \u0219edin\u021B\u0103 ca s-o mu\u021Bi" : "\u021Aine ap\u0103sat pe o \u0219edin\u021B\u0103 ca s-o mu\u021Bi") : null, o.default.createElement("span", {
         className: "text-xs text-slate-400"
@@ -9792,9 +9485,8 @@ function Hk({
             }),
             /* ședințele */
             iasSes.map(Y => {
-                let iasD = iasDur(Y), O = y0(G, Y.startMin, iasD),
-                    J = go[Y.status] || go.scheduled,
-                    z = { blue: "bg-blue-500", amber: "bg-amber-500", emerald: "bg-emerald-500", red: "bg-red-500" }[J.c],
+                let iasD = iasDur(Y), O = bf(G, Y.startMin, iasD),
+                    z = iasStareSedinta(Y.status).dunga,
                     iasPesteBlocaj = !!bf(c, Y.startMin, iasD),
                     iasL = iasLoc[Y.id] || { c: 0, n: 1 },
                     iasH = iasY(Y.startMin + iasD) - iasY(Y.startMin) - 3,
@@ -9843,7 +9535,7 @@ function Hk({
                 }, iasN.text) : null, Y.location && iasH >= (iasNRand ? 76 : 66) && E2("div", {
                     className: "text-xs text-slate-400 truncate flex items-center gap-1"
                 }, E2(dn, { size: 10, className: "shrink-0" }), iasLocVazut(Y.location, n.students.find(iasE2 => iasE2.id === Y.studentId), Y))), E2("div", {
-                    className: "flex items-center shrink-0 pr-2"
+                    className: "flex items-center shrink-0"
                 }, iasLat && iasH >= 54 ? E2(I0, { status: Y.status }) : E2(IasSemn, { fel: Y.status, size: 20 })))
             }),
             /* locul liber dar nepermis peste care ții ședința: roșu, cu motivul */
@@ -9868,8 +9560,8 @@ function Hk({
             })) : null))
     })() : o.default.createElement("div", {
         className: "px-4 space-y-1.5"
-    }, (B = -1e9, null), b.map(A => {
-        let O = y0(G, A, _),
+    }, b.map(A => {
+        let O = bf(G, A, _),
             /* Intervalul în care cade examenul teoretic se colorează la fel ca
                al celui practic. E doar un semn pentru ochi: teoreticul nu-ți
                ocupă mașina, deci ora rămâne liberă de programat. */
@@ -9879,13 +9571,7 @@ function Hk({
             N = bf(c, A, _),
             C = x.filter(Y => Y.startMin >= A && Y.startMin < A + _).sort((Y, J) => Y.startMin - J.startMin);
         if (C.length > 0) return C.map(Y => {
-            let J = go[Y.status] || go.scheduled,
-                z = {
-                    blue: "bg-blue-500",
-                    amber: "bg-amber-500",
-                    emerald: "bg-emerald-500",
-                    red: "bg-red-500"
-                } [J.c];
+            let z = iasStareSedinta(Y.status).dunga;
             /* Ședința programată peste un interval barat se vede normal, dar
                poartă hașura peste ea, transparentă: se citește tot, și se știe
                că e pusă într-un interval pe care l-ai marcat indisponibil. */
@@ -9949,7 +9635,7 @@ function Hk({
                    altfel ora s-ar rupe pe două rânduri și lista s-ar mișca */
                 if (iasTr && iasEra(Y)) return null;
                 return iasN ? o.default.createElement("div", {
-                    className: "flex-1 min-w-0 px-2.5 self-center",
+                    className: "flex-1 min-w-0 px-2.5",
                     style: { maxWidth: 280, minWidth: 40 }
                 }, o.default.createElement("span", {
                     className: "block text-xs truncate",
@@ -10027,9 +9713,8 @@ function Hk({
         }));
         let X = x.some(Y => Y.startMin + or(Y, n.settings) <= A),
             R = x.some(Y => Y.startMin >= A + h),
-            K = X && R,
-            ne = B !== A - _;
-        return B = A, o.default.createElement("div", {
+            K = X && R;
+        return o.default.createElement("div", {
             key: A
         }, o.default.createElement("button", {
             "data-ias-loc-lista": A,
@@ -10100,14 +9785,14 @@ function Hk({
         "data-ias-bara-mutari": iasAltaZi ? "alta-zi" : iasMutariZi.length,
         role: "region",
         "aria-label": "Mut\u0103ri nesalvate",
-        className: "w-full rounded-2xl pl-4 pr-2 py-2 flex items-center gap-1.5 fade-anim",
+        className: "w-full rounded-2xl pl-4 py-2 flex items-center gap-1.5 fade-anim",
         style: {
             maxWidth: 560, pointerEvents: "auto",
             background: "rgba(15, 29, 49, .96)", color: "#fff",
             boxShadow: "0 16px 36px -14px rgba(0,0,0,.6)", border: "1px solid rgba(255,255,255,.08)"
         }
     }, iasAltaZi ? [
-        o.default.createElement("div", { key: "t", className: "flex-1 min-w-0 text-xs leading-snug py-1" },
+        o.default.createElement("div", { key: "t", className: "flex-1 min-w-0 text-xs py-1" },
             "Ai mut\u0103ri nesalvate pe ", o.default.createElement("b", null, fo(iasAltaZi)), "."),
         o.default.createElement("button", {
             key: "v", type: "button",
@@ -10144,6 +9829,7 @@ function Hk({
 
 function Uk({
     elevi: n,
+    stare: iasStare,
     value: e,
     onChange: t,
     ascunsi: iasAscunsi = 0,
@@ -10211,9 +9897,9 @@ function Uk({
     }, f.name), o.default.createElement(Lf, {
         student: f,
         size: 13,
-                sesiuni: n.sessions,
-                setari: n.settings
-            }), f.group ? o.default.createElement("span", {
+        sesiuni: iasStare.sessions,
+        setari: iasStare.settings
+    }), f.group ? o.default.createElement("span", {
         className: "text-xs text-slate-400 shrink-0"
     }, "gr. ", f.group) : null))), iasAscunsi > 0 ? o.default.createElement("p", {
         className: "text-xs text-slate-400 mt-1.5"
@@ -10234,9 +9920,9 @@ function Uk({
         className: l ? "text-slate-900 truncate" : "text-slate-400"
     }, l ? l.name : "Alege elevul")), l && o.default.createElement(Lf, {
         student: l,
-                sesiuni: n.sessions,
-                setari: n.settings
-            }))
+        sesiuni: iasStare.sessions,
+        setari: iasStare.settings
+    }))
 }
 
 function Rk({
@@ -10260,9 +9946,8 @@ function Rk({
         return t.status === "pending" && t.date >= L ? "pending" : (t.status === "scheduled" || t.status === "pending") && t.date < L ? "unmarked" : null
     }, [e, t]), Y = r || ne, J = (0, o.useMemo)(() => {
         if (!Y) return null;
-        let L = Be(),
-            T = (j, Q) => (j.date + Se(j.startMin)).localeCompare(Q.date + Se(Q.startMin));
-        return Y === "pending" ? a.sessions.filter(j => j.status === "pending" && j.date >= L).sort(T) : a.sessions.filter(j => (j.status === "scheduled" || j.status === "pending") && j.date < L).sort(T)
+        let L = Be();
+        return a.sessions.filter(j => Y === "pending" ? j.status === "pending" && j.date >= L : (j.status === "scheduled" || j.status === "pending") && j.date < L).sort(iasDupaZiSiOra)
     }, [Y, a.sessions]), z = L => {
         c(L.studentId), g(L.date), w(L.startMin), h(L.type), _(L.status), M(L.notes || ""), k(L.location || ""), B(!!L.otherInstructor), G(L.instructorName || ""), O(iasLimbaDe(L)), iasPuneLocP(L.locPunct || null), iasPuneLocFisa(!1)
     };
@@ -10303,7 +9988,9 @@ function Rk({
     let q = e === "edit" ? d || t : null,
         de = q ? q.id : null,
         ge = a.students.find(L => L.id === p),
-        ye = Fa(a.settings),
+        /* ședința deschisă își păstrează durata ei, chiar dacă între timp ai
+           schimbat-o în Setări; cea nouă o ia de acolo */
+        ye = q ? or(q, a.settings) : Fa(a.settings),
         /* Grila de ore ține și ea ora ședinței deschise, chiar dacă a rămas în
            afara programului de lucru: altfel n-ai mai vedea pe ce oră e pusă. */
         Ne = (() => {
@@ -10333,7 +10020,7 @@ function Rk({
             C("Alege un elev.");
             return
         }
-        if (!E && w0(a.sessions, m, v, de, a.settings)) {
+        if (!E && w0(a.sessions, m, v, de, a.settings, ye)) {
             C("Acest interval se suprapune cu alt\u0103 \u0219edin\u021B\u0103.");
             return
         }
@@ -10343,19 +10030,14 @@ function Rk({
         }
         /* Peste un interval marcat indisponibil se poate programa, dar nu din
            greșeală: te avertizează o dată, iar a doua atingere trece peste. */
-        let iasBl = bf(b0(a.settings, m), v, ye);
+        let iasBl = iasIndisp(v);
         if (iasBl && !L.startsWith("Aten\u021Bie")) {
-            C(`Aten\u021Bie: intervalul e marcat indisponibil${iasBl.reason ? ` (${iasBl.reason})` : ""}. Apas\u0103 din nou \u201ESalveaz\u0103" ca s\u0103 programezi oricum.`);
+            C(`Aten\u021Bie: intervalul e marcat indisponibil${iasBl.note ? ` (${iasBl.note})` : ""}. Apas\u0103 din nou \u201ESalveaz\u0103" ca s\u0103 programezi oricum.`);
             return
         }
-        let T = y0(v0(a.students, m), v, ye);
+        let T = bf(v0(a.students, m), v, ye);
         if (T && !L.startsWith("Aten\u021Bie")) {
             C(`Aten\u021Bie: ${T.student.name} are examen practic \xEEn aceast\u0103 zi (${kA(T.period)}), deci ma\u0219ina e ocupat\u0103. Apas\u0103 din nou \u201ESalveaz\u0103" ca s\u0103 programezi oricum.`);
-            return
-        }
-        let j = bf(b0(a.settings, m), v, ye);
-        if (j && !L.startsWith("Aten\u021Bie")) {
-            C(`Aten\u021Bie: ai marcat acest interval ca indisponibil${j.note?` (${j.note})`:""}. Apas\u0103 din nou \u201ESalveaz\u0103" ca s\u0103 programezi oricum.`);
             return
         }
         let Q = C0(ge, m, v, ye);
@@ -10413,16 +10095,13 @@ function Rk({
         layer: Wt.form,
         footer: o.default.createElement("div", null, N && o.default.createElement("p", {
             className: "text-xs text-red-600 mb-2"
-        }, N), o.default.createElement("div", {
-            className: "flex gap-2.5"
-        }, o.default.createElement("button", {
-            onClick: i,
-            className: "flex-1 py-3 rounded-xl border border-slate-200 text-slate-700 font-medium text-sm"
-        }, "Renun\u021B\u0103"), o.default.createElement("button", {
-            onClick: he,
-            disabled: !p,
-            className: "flex-1 py-3 rounded-xl bg-slate-900 text-white font-medium text-sm disabled:opacity-40"
-        }, e === "edit" ? "Salveaz\u0103 modific\u0103rile" : "Salveaz\u0103 \u0219edin\u021Ba")))
+        }, N), o.default.createElement(IasPereche, {
+            fel: "fisa",
+            onRenunta: i,
+            onSalveaza: he,
+            text: e === "edit" ? "Salveaz\u0103 modific\u0103rile" : "Salveaz\u0103 \u0219edin\u021Ba",
+            oprit: !p
+        }))
     }, J && e === "edit" && o.default.createElement("div", {
         className: "flex items-center justify-between gap-2 mb-3.5 px-1.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200"
     }, o.default.createElement("button", {
@@ -10459,6 +10138,7 @@ function Rk({
         className: "text-amber-600"
     }, " *")),
     o.default.createElement(Uk, {
+        stare: a,
         onDeschis: iasCauta,
         /* Elevii care au deja o ședință în ziua aleasă nu mai apar în listă: la
            programare nu te interesează decât cine mai poate veni. Cel deja ales
@@ -10542,7 +10222,7 @@ function Rk({
                 style: { color: "var(--muted)", border: "1px dashed var(--line-2)", backgroundImage: "repeating-linear-gradient(135deg, var(--track) 0 6px, transparent 6px 12px)" }
             }, o.default.createElement("span", null, "Intervalul ales trece peste ", o.default.createElement("span", { className: "font-mono-time" },
                 `${Se(Math.max(iasB.start, 0))}\u2013${Se(Math.min(iasB.end, 1440))}`), iasB.pauza ? `, pauza ta (${iasB.note})` : ", marcat indisponibil",
-                !iasB.pauza && (iasB.note || iasB.reason) ? ` (${iasB.note || iasB.reason})` : "", ". La salvare te mai \xEEntreb o dat\u0103.")) : null
+                !iasB.pauza && iasB.note ? ` (${iasB.note})` : "", ". La salvare te mai \xEEntreb o dat\u0103.")) : null
         })()),
     o.default.createElement("div", {
         className: "rounded-2xl px-3.5 pt-3.5 pb-1 mb-3",
@@ -10687,6 +10367,32 @@ function Rk({
     }))
 }
 
+/* Fereastra unui raport: pe tot ecranul, cu butonul „Salvează ca PDF”. Pe hârtie
+   pleacă doar conținutul — ce are clasa „fara-print” rămâne pe ecran, iar
+   antetul „doar-print” apare numai la tipărire. */
+function IasRaport({ titlu, antetTipar, nota, notaPdf, gol, onClose, children }) {
+    let E = o.default.createElement;
+    return E("div", { className: "fixed inset-0 raport-overlay ecran-peste", style: { zIndex: Wt.form, background: "var(--bg)" } },
+        E("div", { className: "h-full overflow-y-auto raport-print", style: { paddingTop: "env(safe-area-inset-top)" } },
+            E("div", { className: "px-4 py-4" },
+                E("div", { className: "flex items-center justify-between gap-2 mb-1 fara-print" },
+                    E("h2", { className: "font-display text-lg font-semibold text-slate-900 uppercase tracking-wide" }, titlu),
+                    E("button", { onClick: onClose, "aria-label": "\xCEnchide", className: "btn-inchide p-2 rounded-full text-slate-500" }, E(ir, { size: 20 }))),
+                E("div", { className: "doar-print", style: { display: "none" } },
+                    E("div", { style: { fontSize: "16pt", fontWeight: 700 } }, `${fn.mark} \xB7 ${titlu}`),
+                    E("div", { style: { fontSize: "10pt", marginBottom: "10pt" } }, antetTipar)),
+                E("p", { className: "text-xs text-slate-400 mb-3 fara-print" }, nota),
+                children,
+                E("div", { className: "mt-5 space-y-2 fara-print" },
+                    E("button", {
+                        onClick: () => { try { window.print() } catch (x) {} },
+                        disabled: !!gol,
+                        className: "w-full py-3 rounded-xl bg-slate-900 text-white font-medium text-sm flex items-center justify-center gap-2 disabled:opacity-40"
+                    }, E(fa, { size: 15 }), "Salveaz\u0103 ca PDF"),
+                    notaPdf ? E("p", { className: "text-xs text-slate-400" }, notaPdf) : null,
+                    E("button", { onClick: onClose, className: "w-full py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm" }, "\xCEnchide")))))
+}
+
 function Gk({
     open: n,
     data: e,
@@ -10697,31 +10403,14 @@ function Gk({
         return {
             curs: e.students.filter(v => !v.withdrawn && v.examResult !== "promovat").sort(g),
             promovati: e.students.filter(v => !v.withdrawn && v.examResult === "promovat").sort(g),
-            retrasi: e.students.filter(v => v.withdrawn).sort(g)
+            retrasi: e.students.filter(v => v.withdrawn && !v.dosarInchis).sort(g)
         }
     }, [e.students]);
     if ((0, o.useEffect)(() => {
             n && (s(!1), r(new Set(e.students.filter(g => !g.withdrawn && g.examResult !== "promovat").map(g => g.id))))
         }, [n]), !n) return null;
-    let u = g => r(v => {
-            let w = new Set(v);
-            return w.has(g) ? w.delete(g) : w.add(g), w
-        }),
-        d = e.students.filter(g => a.has(g.id)).sort((g, v) => g.name.localeCompare(v.name, "ro")).map(g => {
-            let v = bo(g),
-                w = S0(e.sessions, g.id),
-                x = Math.max(0, Af(e.sessions, g.id) - w);
-            return {
-                id: g.id,
-                nume: g.name,
-                cat: g.licenseCategory || "B",
-                total: v,
-                efectuate: w,
-                programate: x,
-                ramase: Math.max(0, v - w),
-                neprogramate: Math.max(0, v - w - x)
-            }
-        }),
+    let u = g => r(v => iasComuta(v, g)),
+        d = e.students.filter(g => a.has(g.id)).sort((g, v) => g.name.localeCompare(v.name, "ro")).map(g => ({ id: g.id, nume: g.name, cat: g.licenseCategory || "B", ...iasCifre(g, e.sessions, e.settings) })),
         f = d.reduce((g, v) => ({
             total: g.total + v.total,
             efectuate: g.efectuate + v.efectuate,
@@ -10754,68 +10443,23 @@ function Gk({
                     borderColor: "var(--line)",
                     background: "var(--surface)"
                 }
-            }, o.default.createElement("span", {
-                className: "flex items-center justify-center rounded-md shrink-0",
-                style: {
-                    width: 18,
-                    height: 18,
-                    border: `1.5px solid ${x?"var(--accent)":"var(--line-2)"}`,
-                    background: x ? "var(--accent)" : "transparent",
-                    color: "#3a2100",
-                    fontSize: 12,
-                    fontWeight: 900,
-                    lineHeight: 1
-                }
-            }, x ? "\u2713" : ""), o.default.createElement("span", {
+            }, o.default.createElement(IasBifa, { pusa: x }), o.default.createElement("span", {
                 className: "text-sm text-slate-800 truncate"
             }, w.name, o.default.createElement(Lf, {
                 student: w,
                 size: 12,
-                sesiuni: n.sessions,
-                setari: n.settings
+                sesiuni: e.sessions,
+                setari: e.settings
             })))
         })));
-    return o.default.createElement("div", {
-        className: "fixed inset-0 raport-overlay ecran-peste",
-        style: {
-            zIndex: Wt.form,
-            background: "var(--bg)"
-        }
-    }, o.default.createElement("div", {
-        className: "h-full overflow-y-auto raport-print",
-        style: {
-            paddingTop: "env(safe-area-inset-top)"
-        }
-    }, o.default.createElement("div", {
-        className: "px-4 py-4"
-    }, o.default.createElement("div", {
-        className: "flex items-center justify-between gap-2 mb-1 fara-print"
-    }, o.default.createElement("h2", {
-        className: "font-display text-lg font-semibold text-slate-900 uppercase tracking-wide"
-    }, "Raport elevi"), o.default.createElement("button", {
-        onClick: t,
-        "aria-label": "\xCEnchide",
-        className: "btn-inchide p-2 rounded-full text-slate-500"
-    }, o.default.createElement(ir, {
-        size: 20
-    }))), o.default.createElement("div", {
-        className: "doar-print",
-        style: {
-            display: "none"
-        }
-    }, o.default.createElement("div", {
-        style: {
-            fontSize: "16pt",
-            fontWeight: 700
-        }
-    }, fn.mark, " \xB7 Raport elevi"), o.default.createElement("div", {
-        style: {
-            fontSize: "10pt",
-            marginBottom: "10pt"
-        }
-    }, "Generat la ", qe(Be()), " \xB7 ", d.length, " ", d.length === 1 ? "elev" : "elevi")), o.default.createElement("p", {
-        className: "text-xs text-slate-400 mb-3 fara-print"
-    }, '\u201ER\u0103mase" = total minus efectuate. \u201EProgramate" sunt deja \xEEn calendar, dar \xEEnc\u0103 neefectuate.'), o.default.createElement("button", {
+    return o.default.createElement(IasRaport, {
+        titlu: "Raport elevi",
+        antetTipar: `Generat la ${qe(Be())} \xB7 ${d.length} ${d.length === 1 ? "elev" : "elevi"}`,
+        nota: '\u201ER\u0103mase" = total minus efectuate. \u201EProgramate" sunt deja \xEEn calendar, dar \xEEnc\u0103 neefectuate.',
+        notaPdf: 'Se deschide fereastra de tip\u0103rire a telefonului \u2014 acolo alegi \u201ESalveaz\u0103 ca PDF" \xEEn loc de imprimant\u0103. Pe h\xE2rtie pleac\u0103 doar tabelul, cu elevii ale\u0219i acum.',
+        gol: d.length === 0,
+        onClose: t
+    }, o.default.createElement("button", {
         onClick: () => s(!i),
         className: "w-full py-2.5 mb-3 rounded-xl border border-slate-200 text-slate-700 text-sm font-medium flex items-center justify-center gap-1.5 fara-print"
     }, o.default.createElement(rr, {
@@ -10884,24 +10528,7 @@ function Gk({
             color: "var(--accent-ink)",
             fontWeight: 600
         }
-    }, f.ramase))))), o.default.createElement("div", {
-        className: "mt-5 space-y-2 fara-print"
-    }, o.default.createElement("button", {
-        onClick: () => {
-            try {
-                window.print()
-            } catch {}
-        },
-        disabled: d.length === 0,
-        className: "w-full py-3 rounded-xl bg-slate-900 text-white font-medium text-sm flex items-center justify-center gap-2 disabled:opacity-40"
-    }, o.default.createElement(fa, {
-        size: 15
-    }), "Salveaz\u0103 ca PDF"), o.default.createElement("p", {
-        className: "text-xs text-slate-400"
-    }, 'Se deschide fereastra de tip\u0103rire a telefonului \u2014 acolo alegi \u201ESalveaz\u0103 ca PDF" \xEEn loc de imprimant\u0103. Pe h\xE2rtie pleac\u0103 doar tabelul, cu elevii ale\u0219i acum.'), o.default.createElement("button", {
-        onClick: t,
-        className: "w-full py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm"
-    }, "\xCEnchide")))))
+    }, f.ramase))))))
 }
 
 /* ============ FILTRELE DIN ELEVI ============
@@ -10919,6 +10546,7 @@ var IAS_FILTRE = [
     ["sala", "Gata de teoretic", "Examene \u0219i acte"],
     ["examen", "Cu examen stabilit", "Examene \u0219i acte"],
     ["adeverinta", "A\u0219teapt\u0103 adeverin\u021Ba", "Examene \u0219i acte"],
+    ["expira", "Dosar care expir\u0103", "Examene \u0219i acte"],
     ["datorie", "Cu datorie", "Altele"],
     ["notite", "Cu noti\u021Be", "Altele"]
 ];
@@ -10942,7 +10570,8 @@ function iasTreceFiltrul(fel, x, stare, clipa) {
         case "sala": return iasAsteaptaSala(x, stare.sessions, stare.settings) > 0;
         case "examen": return !x.withdrawn && ((x.examDate || "") >= azi && x.examResult !== "promovat" || (x.theoryExamDate || "") >= azi && x.theoryExamResult !== "promovat");
         case "adeverinta": return !x.withdrawn && (ho(x) || !!iasTinutDeoparte(x, stare.sessions, stare.settings));
-        case "datorie": return Hw(x, stare.sessions, stare.settings) > 0;
+        case "datorie": return Hw(x, stare.sessions, stare.settings) > 0 || iasDatoriiVechi(stare, x.id).length > 0;
+        case "expira": { let q = iasDosarExpira(x, stare.sessions, azi); return !!q && q.zile <= IAS_DOSAR_PRAG }
         case "notite": return !!iasNotitaDeCard(null, x)
     }
     return !0
@@ -10999,6 +10628,8 @@ function Vk({
             || pu(E.group).includes(f)
             || (E.phone || "").replace(/\s+/g, "").includes(r.replace(/\s+/g, ""))
             || (!!iasCautat && iasCurat(E.regNumber).includes(iasCautat))
+            /* și după numărul unui dosar vechi de-al lui */
+            || (!!iasCautat && iasDosareVechi(n.students, E.id).some(x => iasCurat(x.regNumber).includes(iasCautat)))
     }, c = (E, B) => E.name.localeCompare(B.name, "ro"), m = E => (B, $) => {
         let G = E(B) || "",
             A = E($) || "";
@@ -11026,17 +10657,15 @@ function Vk({
            ședințe totale minus cele efectuate. Se lua după cele rămase
            neprogramate — care scad și ședințele doar puse în calendar — așa că
            lista părea amestecată, deși fiecare card arăta altceva. */
-        remaining: g(E => Math.max(0, iasImpartire(E, n.sessions, n.settings).total - S0(n.sessions, E.id))),
+        remaining: g(E => iasCifre(E, n.sessions, n.settings).ramase),
         efectuate: g(E => S0(n.sessions, E.id)),
         debt: g(E => Hw(E, n.sessions, n.settings)),
         grupa: w,
         recent: (E, B) => u * (B.enrollDate || "").localeCompare(E.enrollDate || "") || c(E, B),
         area: m(E => E.area),
         place: m(E => E.defaultLocation)
-    }, h = x[s] || x.name, y = E => E.examResult === "promovat", _ = n.students.filter(E => p(E) && !E.withdrawn && !y(E) && !ho(E)).sort(h), b = n.students.filter(E => p(E) && !E.withdrawn && ho(E)).sort((E, B) => (E.asteptareDin || "").localeCompare(B.asteptareDin || "") || c(E, B)), M = n.students.filter(E => p(E) && !E.withdrawn && y(E)).sort((E, B) => (B.examDate || "").localeCompare(E.examDate || "") || c(E, B)), S = n.students.filter(E => p(E) && E.withdrawn).sort(c), k = (E, B) => {
-        let $ = iasImpartire(E, n.sessions, n.settings).total,
-            G = S0(n.sessions, E.id),
-            A = Math.max(0, $ - G),
+    }, h = x[s] || x.name, y = E => E.examResult === "promovat", _ = n.students.filter(E => p(E) && !E.withdrawn && !y(E) && !ho(E)).sort(h), b = n.students.filter(E => p(E) && !E.withdrawn && ho(E)).sort((E, B) => (E.asteptareDin || "").localeCompare(B.asteptareDin || "") || c(E, B)), M = n.students.filter(E => p(E) && !E.withdrawn && y(E)).sort((E, B) => (B.examDate || "").localeCompare(E.examDate || "") || c(E, B)), S = n.students.filter(E => p(E) && E.withdrawn && !E.dosarInchis).sort(c), k = (E, B) => {
+        let { total: $, efectuate: G, ramase: A } = iasCifre(E, n.sessions, n.settings),
             O = Bw(E, n.sessions);
         return o.default.createElement("div", {
             key: E.id,
@@ -11103,6 +10732,13 @@ function Vk({
                 className: "shrink-0 text-xs px-1.5 py-0.5 rounded-full", "data-ias-semn-pastrat": iasH.ramase > 0 ? "pastrate" : "terminat",
                 style: { background: "var(--accent-soft)", color: "var(--accent-ink)", border: "1px solid var(--accent-line)" }
             }, "așteaptă adeverința") : null
+        })(), (() => {
+            // bani rămași pe un dosar vechi, până se achită
+            let iasD = iasDatoriiVechi(n, E.id).reduce((s, q) => s + q.rest, 0);
+            return iasD > 0 ? o.default.createElement("span", {
+                className: "shrink-0 text-xs px-1.5 py-0.5 rounded-full", "data-ias-semn-datorie-veche": iasD,
+                style: { background: "var(--accent-soft)", color: "var(--accent-ink)", border: "1px solid var(--accent-line)" }
+            }, `datorie veche ${iasD.toLocaleString("ro-RO")} ${n.settings.currency}`) : null
         })(), E.examResult === "promovat" && o.default.createElement("span", {
             className: "shrink-0 text-xs px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"
         }, "promovat"), !B && E.examResult === "respins" && o.default.createElement("span", {
@@ -11209,7 +10845,7 @@ function Vk({
            Lipirea e scrisă aici, pe element: clasa „sticky" singură nu ajungea
            la browser, iar bara pleca odată cu lista. Sus e 0, fiindcă panoul
            începe deja sub decupajul telefonului. */
-        className: "sticky z-20 px-4 pt-2 pb-3 -mt-2",
+        className: "sticky px-4 pt-2 pb-3 -mt-2",
         ref: iasBara,
         "data-ias-bara-elevi": "",
         style: {
@@ -11332,7 +10968,7 @@ function Vk({
         "Niciun elev nu se potrive\u0219te.",
         o.default.createElement("button", {
             onClick: () => iasPuneFiltre([]), "data-ias-filtre-scoate": "",
-            className: "block mx-auto mt-3 px-4 py-2 rounded-full text-xs font-medium",
+            className: "block mt-3 px-4 py-2 rounded-full text-xs font-medium",
             style: { background: "var(--accent-soft)", color: "var(--accent-ink)", border: "1px solid var(--accent-line)" }
         }, "Scoate filtrele")) : "Niciun rezultat."), (_.length > 0 || M.length > 0 || S.length > 0 || b.length > 0) && o.default.createElement(Jn, {
         title: `\xCEn curs \xB7 ${_.length}`,
@@ -11532,10 +11168,7 @@ function IasCereProgram({ elev: iasEl, setari: iasS, onClose: iasInchide, onNuma
         iasTine = () => { iasBun && iasNr.trim() !== ((iasS && iasS.telefonulTau) || "") && iasNumar(iasNr.trim()) },
         iasTrimis = ev => { if (!iasBun) { ev.preventDefault(); return } iasTine(), iasInchide() };
     async function iasCopiaza() {
-        if (!iasBun) return;
-        try {
-            await navigator.clipboard.writeText(iasTot), iasTine(), iasPuneCopiat(!0), setTimeout(() => iasPuneCopiat(!1), 1600)
-        } catch (x) {}
+        iasBun && await iasCopiazaText(iasTot, iasPuneCopiat) && iasTine()
     }
     return E(oi, { open: !0, onClose: iasInchide, title: "Cere-i programul", layer: Wt.dialog },
         E("p", { className: "text-xs text-slate-400 -mt-1 mb-3" }, "Pentru ", iasEl.name || "elev", ". Po\u021Bi schimba textul; linkul se adaug\u0103 la final.",
@@ -11618,7 +11251,7 @@ function IasProgramPrimit({ raspuns: iasR, elevi: iasElevi, onPastreaza: iasPast
             E("div", { className: "flex gap-2.5" },
                 iasBtn("Doar \xEEl p\u0103strez", () => iasEl && iasPastreaza(iasEl, iasNou, !1)),
                 iasBtn("Folose\u0219te-l \xEEn plan", () => iasEl && iasPastreaza(iasEl, iasNou, !0), !0)),
-            E("div", { className: "text-xs leading-snug", style: { color: "var(--muted-2)" } },
+            E("div", { className: "text-xs", style: { color: "var(--muted-2)" } },
                 E("span", { style: { fontWeight: 600 } }, "Folose\u0219te-l \xEEn plan"),
                 " \u2014 zilele lui intr\u0103 \xEEn Disponibilitate \u0219i planul \u021Bine cont de ele.",
                 E("br", null),
@@ -11772,15 +11405,10 @@ function IasDispCalendar({ elev: c, program: iasProg, onSchimba: iasSchimba }) {
             titlu = iasAles.mod === "zi" ? `În fiecare ${Tw[z].toLowerCase()}` : `${Tw[z]}, ${iasZiLuna(iasAles.t)}`,
             areOre = r.fel === "dupa" || r.fel === "pana" || r.fel === "intre" || r.fel === "afara",
             iasSel = (cap, et) => E(xe, { label: et },
-                E("select", {
-                    className: `${ie} font-mono-time`,
-                    value: r[cap] == null ? "" : r[cap],
-                    "data-ias-ora-disp": cap,
-                    onChange: S => iasOra(cap, S.target.value)
-                }, mu.map(L => E("option", { key: L, value: L }, Se(L)))));
+                E(IasOra, { clasa: `${ie} font-mono-time`, valoare: r[cap], onAlege: S => iasOra(cap, S), marca: { "data-ias-ora-disp": cap } }));
         return E("div", {
             "data-ias-editor-disp": "",
-            className: "rounded-xl px-3 pt-2.5 pb-3 mt-2",
+            className: "rounded-xl px-3 pb-3 mt-2",
             style: { background: "var(--surface-2)", border: "1px solid var(--accent-line)" }
         },
             E("div", { className: "flex items-baseline justify-between gap-2" },
@@ -11813,14 +11441,7 @@ function IasDispCalendar({ elev: c, program: iasProg, onSchimba: iasSchimba }) {
                     iasPuneAles(nou)
                 },
                 className: "w-full flex items-center gap-2.5 mt-2.5 text-left"
-            }, E("span", {
-                className: "flex items-center justify-center rounded-md shrink-0",
-                style: {
-                    width: 18, height: 18, fontSize: 12, fontWeight: 900, lineHeight: 1, color: "#3a2100",
-                    border: `1.5px solid ${iasAles.laFel ? "var(--accent)" : "var(--line-2)"}`,
-                    background: iasAles.laFel ? "var(--accent)" : "transparent"
-                }
-            }, iasAles.laFel ? "✓" : ""), E("span", { className: "flex-1 min-w-0" },
+            }, o.default.createElement(IasBifa, { pusa: iasAles.laFel }), E("span", { className: "flex-1 min-w-0" },
                 E("span", { className: "block text-sm", style: { color: "var(--text)" } }, `La fel în fiecare ${Tw[z].toLowerCase()}`),
                 E("span", { className: "block text-xs", style: { color: "var(--muted)" } },
                     iasAles.laFel ? `Se aplică tuturor zilelor de ${Tw[z].toLowerCase()}.` : `Doar pe ${iasZiLuna(iasAles.t)}.`))) : null,
@@ -11873,7 +11494,7 @@ function IasDispCalendar({ elev: c, program: iasProg, onSchimba: iasSchimba }) {
                 }))
             }),
             iasZile.map(iasCelula)),
-        E("div", { className: "flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs", style: { color: "var(--muted)" } },
+        E("div", { className: "flex flex-wrap items-center gap-x-3 mt-2 text-xs", style: { color: "var(--muted)" } },
             E("span", { className: "inline-flex items-center gap-1.5" }, E("i", { style: { display: "inline-block", width: 16, height: 5, borderRadius: 3, background: "var(--accent)" } }), "poate"),
             E("span", { className: "inline-flex items-center gap-1.5" }, E("i", { style: { display: "inline-block", width: 16, height: 5, borderRadius: 3, background: "repeating-linear-gradient(135deg, transparent 0 3px, var(--line-2) 3px 5px)" } }), "nu poate"),
             E("span", { className: "inline-flex items-center gap-1.5" }, E("i", { style: { display: "inline-block", width: 16, height: 5, borderRadius: 3, boxShadow: "inset 0 0 0 1px var(--line-2)" } }), "fără regulă"),
@@ -11925,12 +11546,6 @@ function iasCitesteCnp(text) {
         data: `${an}-${String(ll).padStart(2, "0")}-${String(zz).padStart(2, "0")}`,
         sex: S === 9 ? "" : S % 2 ? "m" : "f"
     }
-}
-
-/* „12 martie 2006" */
-function iasDataLunga(iso) {
-    let e = Ue(iso);
-    return `${e.getDate()} ${yo[e.getMonth()]} ${e.getFullYear()}`
 }
 
 /* Felurile școlarizării, cum le alegi la elevul nou. */
@@ -12058,8 +11673,7 @@ function iasScoateScolarizare(elev) {
 /* După ce se schimbă câte ședințe incluse are, ședințele lui se potrivesc:
    primele, în ordinea zilelor, sunt incluse; cele de peste, suplimentare. */
 function iasRetipeaza(sesiuni, elevId, incluse) {
-    let ale = sesiuni.filter(x => x.studentId === elevId && x.status !== "cancelled")
-        .sort((a, b) => (a.date + Se(a.startMin)).localeCompare(b.date + Se(b.startMin))),
+    let ale = iasAleElevului(sesiuni, elevId).filter(x => x.status !== "cancelled").sort(iasDupaZiSiOra),
         k = 0, tip = {};
     ale.forEach(x => {
         let t = k < incluse ? "included" : x.type === "included" ? "extra" : x.type;
@@ -12068,6 +11682,296 @@ function iasRetipeaza(sesiuni, elevId, incluse) {
     });
     let n = Object.keys(tip).length;
     return { sesiuni: n ? sesiuni.map(x => tip[x.id] ? { ...x, type: tip[x.id] } : x) : sesiuni, schimbate: n }
+}
+
+/* ============ DOSARUL NOU ============
+   Legea: cursul e valabil un an de la absolvire; trecut anul, omul face un curs
+   nou, cu dosar nou, plată nouă și ședințe de la zero (OMAI 268/2010, art. 12;
+   HG 1391/2006, art. 36). Pe fișa lui, tot ce ține de dosar pornește de la
+   început, iar ce a fost se închide într-un dosar vechi.
+
+   Fișa rămâne a omului: același id, deci linkul de disponibilitate, notițele,
+   domiciliul, programul merg mai departe. Dosarul vechi e o fișă aparte
+   (dosarInchis, dosarDe = omul), cu ședințele, taxele, plățile și examenele de
+   atunci. Pentru că e o fișă, banii și ședințele lui rămân la locul lor în
+   Finanțe, la salariu și în calendar, fără nicio socoteală nouă. E „retras",
+   deci nu intră în plan, la programare sau la numărul de elevi. */
+var IAS_DOSAR_DE_LA_ZERO = {
+    includedHours: 0, extraHours: 0, fees: {}, feeLog: [], reexamCount: 0, pachet: "", scolarizare: null, perfectionare: !1,
+    withdrawn: !1, asteptare: !1, asteptareDin: "", adeverintaDin: "", absolvit: "", reminders: [], examIstoric: [],
+    examDate: "", examPeriod: "", examResult: "", examAttempts: 0,
+    theoryExamDate: "", theoryExamOra: "", theoryExamResult: "", theoryExamAttempts: 0
+};
+
+/* Dosarele vechi ale unui elev, cel mai nou întâi. Se întreabă pentru fiecare om
+   din listă, așa că se strâng o singură dată, ca la iasAleElevului. */
+function iasDosareVechi(elevi, id) {
+    if (!elevi || !elevi.length) return [];
+    let tinute = iasDosareVechi.tinute || (iasDosareVechi.tinute = new WeakMap), pe = tinute.get(elevi);
+    if (!pe) {
+        pe = new Map;
+        elevi.filter(x => x.dosarInchis).sort((a, b) => (b.dosarInchis.din || "").localeCompare(a.dosarInchis.din || ""))
+            .forEach(x => { let ale = pe.get(x.dosarDe); ale ? ale.push(x) : pe.set(x.dosarDe, [x]) });
+        tinute.set(elevi, pe)
+    }
+    return pe.get(id) || []
+}
+
+/* Ce a rămas de plată pe dosarele vechi. Se vede pe fișa de acum până se
+   achită; plata intră pe dosarul de care ține. */
+function iasDatoriiVechi(stare, id) {
+    return iasDosareVechi(stare.students, id).map(x => ({ dosar: x, rest: Math.round(Hw(x, stare.sessions, stare.settings) * 100) / 100 })).filter(x => x.rest > 0)
+}
+
+/* Ce merge pe dosarul nou și ce rămâne pe cel vechi. Ședințele se despart după
+   ziua lor. Plățile și taxele, la fel — dar cele puse chiar azi, când dosarul
+   începe azi, țin de cel vechi: pe cel nou abia urmează să le pui. */
+function iasDosarImparte(stare, elev, data) {
+    let azi = Be(), deNou = z => data === azi ? (z || "") > data : (z || "") >= data,
+        ale = iasAleElevului(stare.sessions, elev.id),
+        sc = elev.scolarizare && elev.scolarizare.adaugat && deNou(elev.scolarizare.din) ? elev.scolarizare : null,
+        dinSc = sc ? sc.adaugat : { fees: {}, plati: [] },
+        ramas = { ...(dinSc.fees || {}) };
+    return {
+        sesVechi: ale.filter(s => s.date < data), sesNou: ale.filter(s => s.date >= data),
+        platiVechi: (elev.payments || []).filter(p => !deNou(p.date)),
+        platiNou: (elev.payments || []).filter(p => deNou(p.date) && (dinSc.plati || []).indexOf(p.id) < 0),
+        scolarizare: sc,
+        /* taxele puse după începerea dosarului, în afară de cele aduse de școlarizarea care trece întreagă */
+        taxe: (elev.feeLog || []).filter(f => {
+            if (!f || !deNou(f.date)) return !1;
+            if (ramas[f.feeId] > 0) return ramas[f.feeId]--, !1;
+            return !0
+        })
+    }
+}
+
+/* Pune o școlarizare cu ziua dată, nu cu cea de azi: taxele, plățile și ea. */
+function iasScolarizareLaZiua(elev, sc, setari, zi) {
+    let inainte = (elev.feeLog || []).length, e = iasAplicaScolarizare(elev, sc, setari);
+    if (!e.scolarizare) return e;
+    e.feeLog = e.feeLog.map((f, k) => k < inainte ? f : { ...f, date: zi });
+    e.payments = e.payments.map(p => e.scolarizare.adaugat.plati.indexOf(p.id) < 0 ? p : { ...p, date: zi });
+    e.scolarizare = { ...e.scolarizare, din: zi };
+    return e
+}
+
+/* Începe dosarul nou. date = { nr, grupa, data, sc }. O singură schimbare a
+   stării: ori trec toate, ori niciuna. */
+function iasIncepeDosarNou(stare, id, date) {
+    let x = (stare.students || []).find(e => e.id === id);
+    if (!x || x.dosarInchis) return stare;
+    let set = stare.settings, azi = Be(), I = iasDosarImparte(stare, x, date.data), idVechi = Vt("stu"),
+        curat = I.scolarizare ? iasScoateScolarizare(x) : x,
+        vechi = { ...curat, fees: { ...(curat.fees || {}) }, feeLog: [...(curat.feeLog || [])], payments: I.platiVechi },
+        nou = { ...x, ...IAS_DOSAR_DE_LA_ZERO, fees: {}, feeLog: [], reminders: [], examIstoric: [],
+            regNumber: date.nr || "", group: date.grupa || "", enrollDate: date.data, payments: [] };
+    /* școlarizarea pusă deja pentru dosarul nou trece întreagă, cu zilele ei */
+    if (I.scolarizare) nou = iasScolarizareLaZiua(nou, I.scolarizare, set, I.scolarizare.din);
+    nou.payments = nou.payments.concat(I.platiNou);
+    I.taxe.forEach(f => {
+        let taxa = ii(set).find(q => q.id === f.feeId), unde = taxa && ur(taxa) === "included" ? "includedHours" : "extraHours", ore = Number(taxa && taxa.hours) || 0;
+        vechi.fees[f.feeId] = Math.max(0, (Number(vechi.fees[f.feeId]) || 0) - 1);
+        let k = vechi.feeLog.findIndex(q => q && q.feeId === f.feeId && q.date === f.date);
+        k >= 0 && vechi.feeLog.splice(k, 1);
+        vechi[unde] = Math.max(0, (Number(vechi[unde]) || 0) - ore);
+        nou.fees[f.feeId] = (Number(nou.fees[f.feeId]) || 0) + 1, nou.feeLog.push(f), nou[unde] = (Number(nou[unde]) || 0) + ore
+    });
+    let laZi = date.data < azi ? date.data : azi;
+    if (date.sc && date.sc.fel) nou = iasScolarizareLaZiua(nou, date.sc, set, laZi);
+    let mutate = {}, sesiuni = stare.sessions.map(s => s.studentId === id && s.date < date.data ? { ...s, studentId: idVechi } : s),
+        potrivite = iasRetipeaza(sesiuni, id, Number(nou.includedHours) || 0).sesiuni;
+    stare.sessions.forEach((s, k) => { potrivite[k].type !== s.type && (mutate[s.id] = s.type) });
+    /* ce era pe fișă înainte, ca să se poată uni la loc dacă ai greșit */
+    let inainte = { regNumber: x.regNumber || "", group: x.group || "", enrollDate: x.enrollDate || "", payments: x.payments || [] };
+    Object.keys(IAS_DOSAR_DE_LA_ZERO).forEach(k => { inainte[k] = x[k] === void 0 ? null : x[k] });
+    Object.assign(vechi, {
+        id: idVechi, dosarDe: id, withdrawn: !0, asteptare: !1, reminders: [], bunVenitTrimis: x.bunVenitTrimis || !0,
+        dosarInchis: {
+            din: date.data, la: azi, motiv: x.examResult === "promovat" ? "promovat" : "expirat",
+            inainte, tipuri: mutate, platiVechi: vechi.payments.map(p => p.id), platiNou: nou.payments.map(p => p.id)
+        }
+    });
+    return {
+        ...stare,
+        students: stare.students.reduce((L, e) => L.concat(e.id === id ? [nou, vechi] : [e]), []),
+        sessions: potrivite
+    }
+}
+
+/* Se mai poate uni la loc? Doar ultimul dosar închis și doar cât n-ai primit
+   bani pe niciunul de atunci încoace: altfel s-ar pierde o plată. */
+function iasSePoateUni(stare, vechi) {
+    let D = vechi && vechi.dosarInchis, viu = D && stare.students.find(x => x.id === vechi.dosarDe);
+    if (!viu || !D.inainte || iasDosareVechi(stare.students, viu.id)[0].id !== vechi.id) return !1;
+    let ids = L => (L || []).map(p => p.id).sort().join();
+    return ids(vechi.payments) === ids((D.platiVechi || []).map(id => ({ id }))) && ids(viu.payments) === ids((D.platiNou || []).map(id => ({ id })))
+}
+
+/* Unește dosarul vechi cu cel de acum, ca și cum nu l-ai fi despărțit. */
+function iasUnesteDosarul(stare, idVechi) {
+    let vechi = stare.students.find(x => x.id === idVechi);
+    if (!iasSePoateUni(stare, vechi)) return stare;
+    let D = vechi.dosarInchis, inainte = { ...D.inainte }, t = D.tipuri || {};
+    Object.keys(inainte).forEach(k => { inainte[k] === null && (inainte[k] = void 0) });
+    return {
+        ...stare,
+        students: stare.students.filter(x => x.id !== idVechi).map(x => x.id === vechi.dosarDe ? { ...x, ...inainte } : x),
+        sessions: stare.sessions.map(s => s.studentId === idVechi || t[s.id] ? { ...s, studentId: vechi.dosarDe, ...(t[s.id] ? { type: t[s.id] } : {}) } : s)
+    }
+}
+
+/* Numele și telefonul schimbate pe fișă trec și pe dosarele lui vechi: e același om. */
+function iasNumePeDosare(elevi, om) {
+    return elevi.map(x => x.dosarInchis && x.dosarDe === om.id
+        ? { ...x, name: om.name, lastName: om.lastName, firstName: om.firstName, sex: om.sex, phone: om.phone, birthDate: om.birthDate } : x)
+}
+
+/* ---- cât e valabil dosarul: un an de la absolvire ---- */
+var IAS_DOSAR_PRAG = 60, IAS_DOSAR_SEDINTE = 15;
+
+function iasPesteUnAn(iso) {
+    let [a, l, z] = String(iso).split("-").map(Number), ultima = new Date(a + 1, l, 0).getDate();
+    return `${a + 1}-${String(l).padStart(2, "0")}-${String(Math.min(z, ultima)).padStart(2, "0")}`
+}
+
+/* Când expiră dosarul: { din, pana, zile, estimat }, sau null când nu se știe.
+   Data absolvirii e cea scrisă pe fișa de școlarizare. Cât n-ai pus-o, la
+   categoria B se socotește de la a 15-a ședință făcută — și se spune că e
+   socotită. Cine are permis, e retras sau vine la perfecționare n-are termen. */
+function iasDosarExpira(x, sesiuni, azi) {
+    if (!x || x.withdrawn || x.dosarInchis || x.perfectionare || x.examResult === "promovat") return null;
+    let din = /^\d{4}-\d\d-\d\d$/.test(x.absolvit) ? x.absolvit : "", estimat = !1;
+    if (!din) {
+        if ((x.licenseCategory || "B") !== "B") return null;
+        let f = iasAleElevului(sesiuni, x.id).filter(s => s.status === "completed").map(s => s.date).sort();
+        if (f.length < IAS_DOSAR_SEDINTE) return null;
+        din = f[IAS_DOSAR_SEDINTE - 1], estimat = !0
+    }
+    let pana = iasPesteUnAn(din);
+    return { din, pana, estimat, zile: Sf(azi || Be(), pana) }
+}
+
+/* Dosarele de care să ții seama acum: expiră în cel mult două luni, au expirat,
+   sau examenul e pus după expirare. Cele doar socotite nu te mai cicălesc după
+   ce a trecut ziua: poate n-ai apucat să pui data adevărată. */
+function iasDosareAproape(stare, azi) {
+    return (stare.students || []).map(x => ({ elev: x, exp: iasDosarExpira(x, stare.sessions, azi) }))
+        .filter(({ elev: x, exp: q }) => q && (q.zile <= IAS_DOSAR_PRAG && (q.zile >= 0 || !q.estimat) || !q.estimat && (x.examDate || "") > q.pana))
+        .sort((a, b) => a.exp.pana.localeCompare(b.exp.pana))
+}
+
+function iasDosarSpus(q) {
+    return q.zile < 0 ? `a expirat pe ${qe(q.pana)}` : q.zile === 0 ? "expiră azi" : `expiră pe ${qe(q.pana)} \xB7 ${q.zile === 1 ? "mâine" : "peste " + iasCu(q.zile, "zi", "zile")}`
+}
+
+/* ---- pe fișa elevului ---- */
+/* Datoria de pe dosarul vechi, sus pe fișa de acum, până se achită. */
+function IasDatorieVeche({ datorii: D, moneda: lei, onAchita: achita, onDeschide: deschide }) {
+    let E = o.default.createElement;
+    return D.map(({ dosar: x, rest }) => E("div", {
+        key: x.id, "data-ias-datorie-veche": rest,
+        className: "flex items-center gap-2 rounded-xl px-3.5 py-3 mb-3",
+        style: { background: "var(--accent-soft)", border: "1px solid var(--accent-line)" }
+    }, E("button", { type: "button", onClick: () => deschide(x.id), className: "flex-1 min-w-0 text-left" },
+        E("span", { className: "block text-sm font-medium", style: { color: "var(--accent-ink)" } }, `Datorie veche: ${rest.toLocaleString("ro-RO")} ${lei}`),
+        E("span", { className: "block text-xs", style: { color: "var(--muted)" } }, `de pe dosarul ${x.regNumber ? "nr. " + x.regNumber : "dinainte"}`)),
+        E("button", {
+            type: "button", onClick: () => achita(x, rest), "data-ias-achita-vechi": "",
+            className: "shrink-0 px-3 py-2 rounded-xl bg-emerald-600 text-white text-sm font-medium"
+        }, "Achit\u0103")))
+}
+
+/* Dosarul de acum, cât mai e valabil, dosarele vechi și „Dosar nou". */
+function IasDosarFisa({ elev: x, elevi, sesiuni, onNou, onDeschide }) {
+    let E = o.default.createElement, q = iasDosarExpira(x, sesiuni), vechi = iasDosareVechi(elevi, x.id),
+        /* îndemnul de a pune data absolvirii apare abia când și-a terminat ședințele */
+        gataSedinte = !x.withdrawn && !x.perfectionare && x.examResult !== "promovat" && Number(x.includedHours) > 0 && S0(sesiuni, x.id) >= Number(x.includedHours),
+        aproape = q && (q.zile <= IAS_DOSAR_PRAG), dupa = q && (x.examDate || "") > q.pana;
+    return E("div", {
+        className: "rounded-xl px-3.5 py-3 mb-4", "data-ias-dosar": q ? q.pana : "",
+        style: { background: "var(--surface)", border: `1px solid ${aproape || dupa ? "var(--accent)" : "var(--line)"}` }
+    }, E("div", { className: "flex items-center gap-2" },
+        E("div", { className: "flex-1 min-w-0" },
+            E("div", { className: "text-sm font-medium", style: { color: "var(--text)" } }, x.regNumber ? `Dosar nr. ${x.regNumber}` : "Dosarul de la \u0219coal\u0103"),
+            q ? E("div", { className: "text-xs mt-0.5", style: { color: aproape ? "var(--accent-ink)" : "var(--muted)" } }, iasDosarSpus(q).replace(/^./, c => c.toUpperCase())) : null,
+            dupa ? E("div", { className: "text-xs mt-0.5", style: { color: "var(--bad)" } }, `Examenul practic, pe ${qe(x.examDate)}, e dup\u0103 expirare.`) : null,
+            E("div", { className: "text-xs mt-0.5", style: { color: "var(--muted-2)" } }, q
+                ? q.estimat ? `Socotit de la a ${IAS_DOSAR_SEDINTE}-a \u0219edin\u021B\u0103 (${qe(q.din)}). Data exact\u0103 e pe fi\u0219a de \u0219colarizare: o pui la Editeaz\u0103 \u2192 Dosar.` : `Un an de la absolvire (${qe(q.din)}).`
+                : !gataSedinte ? "" : "Valabil un an de la absolvire. Data o pui la Editeaz\u0103 \u2192 Dosar.")),
+        E("button", {
+            type: "button", onClick: onNou, "data-ias-dosar-nou": "",
+            className: "shrink-0 px-3 py-2 rounded-xl text-sm font-medium",
+            style: q && q.zile < 0 ? { background: "var(--invert)", color: "#fff" } : { border: "1px solid var(--line)", color: "var(--text-2)" }
+        }, "Dosar nou")),
+        vechi.length ? E("div", { className: "mt-2.5 pt-2 space-y-0.5", style: { borderTop: "1px solid var(--line)" } }, vechi.map(v => E("button", {
+            key: v.id, type: "button", onClick: () => onDeschide(v.id), "data-ias-dosar-vechi": v.id,
+            className: "w-full flex items-center gap-2 py-1.5 text-left"
+        }, E("span", { className: "text-xs flex-1 min-w-0 truncate", style: { color: "var(--muted)" } },
+            [`Dosar vechi${v.regNumber ? ": nr. " + v.regNumber : ""}`, iasCu(S0(sesiuni, v.id), "\u0219edin\u021B\u0103", "\u0219edin\u021Be"), v.dosarInchis.motiv].join(" \xB7 ")),
+            E(un, { size: 14, className: "shrink-0", style: { color: "var(--muted-2)" } })))) : null)
+}
+
+/* Fișa unui dosar închis: ce e și drumul înapoi la dosarul de acum. */
+function IasDosarInchis({ elev: x, elevi, poateUni, onDeschide, onUneste }) {
+    let E = o.default.createElement, viu = (elevi || []).find(q => q.id === x.dosarDe), [sigur, cere] = (0, o.useState)(!1);
+    return E("div", {
+        className: "rounded-xl px-3.5 py-3 mb-4", "data-ias-dosar-inchis": x.dosarInchis.motiv,
+        style: { background: "var(--surface-2)", border: "1px solid var(--line-2)" }
+    }, E("div", { className: "text-sm font-medium", style: { color: "var(--text)" } }, `Dosar vechi${x.regNumber ? ", nr. " + x.regNumber : ""} \xB7 ${x.dosarInchis.motiv}`),
+        E("div", { className: "text-xs mt-0.5", style: { color: "var(--muted)" } }, `${/^\d{4}-\d\d-\d\d$/.test(x.dosarInchis.din) ? `Din ${qe(x.dosarInchis.din)} merge` : "Acum merge"} pe dosarul nou${viu && viu.regNumber ? ", nr. " + viu.regNumber : ""}. Aici r\u0103m\xE2n \u0219edin\u021Bele, pl\u0103\u021Bile \u0219i examenele de atunci.`),
+        viu ? E("button", {
+            type: "button", onClick: () => onDeschide(viu.id), "data-ias-dosar-curent": "",
+            className: "w-full mt-2.5 py-2.5 rounded-xl text-white text-sm font-medium", style: { background: "var(--invert)" }
+        }, "Deschide dosarul de acum") : null,
+        poateUni ? E("button", {
+            type: "button", onClick: () => sigur ? onUneste(x.id) : cere(!0), "data-ias-dosar-uneste": sigur ? "sigur" : "",
+            className: "w-full mt-1.5 py-2 text-xs font-medium", style: { color: sigur ? "var(--bad)" : "var(--muted)" }
+        }, sigur ? "Sigur? \u0218colarizarea pus\u0103 pe dosarul nou se pierde. Apas\u0103 din nou." : "Am gre\u0219it, une\u0219te-le la loc") : null)
+}
+
+/* Fereastra „Dosar nou": numărul, ziua, școlarizarea și, înainte de salvare,
+   ce rămâne pe dosarul vechi și ce trece pe cel nou. */
+function IasDosarNou({ elev: x, stare, onClose: inchide, onSalveaza: salveaza, onAdaugaTaxa: adaugaTaxa }) {
+    let E = o.default.createElement, set = stare.settings, lei = set.currency || "lei",
+        [nr, puneNr] = (0, o.useState)(""), [grupa, puneGrupa] = (0, o.useState)(""), [data, puneData] = (0, o.useState)(Be()),
+        [sc, puneSc] = (0, o.useState)(() => iasScolarizareGoala(set)), [err, puneErr] = (0, o.useState)("");
+    if (!x) return null;
+    let bun = /^\d{4}-\d\d-\d\d$/.test(data), I = bun ? iasDosarImparte(stare, x, data) : null,
+        bani = L => `${L.reduce((s, p) => s + (Number(p.amount) || 0), 0).toLocaleString("ro-RO")} ${lei}`,
+        facute = L => L.filter(s => s.status === "completed").length,
+        rest = bun ? (() => { let g = iasIncepeDosarNou(stare, x.id, { data, sc: null }), v = iasDosareVechi(g.students, x.id)[0]; return v ? Math.max(0, Hw(v, g.sessions, set)) : 0 })() : 0,
+        examene = [["teoretic", x.theoryExamResult, iasSustineri(x, "teoretic")], ["practic", x.examResult, iasSustineri(x, "practic")]].filter(q => q[2] > 0)
+            .map(([f, r, n]) => `${f} ${r === "promovat" ? "promovat" : iasCu(n, "sus\u021Binere", "sus\u021Bineri")}`),
+        vechi = I ? [iasCu(facute(I.sesVechi), "\u0219edin\u021B\u0103 f\u0103cut\u0103", "\u0219edin\u021Be f\u0103cute"),
+            I.platiVechi.length ? `pl\u0103\u021Bi de ${bani(I.platiVechi)}` : "", rest > 0 ? `datorie de ${rest.toLocaleString("ro-RO")} ${lei}` : "", ...examene].filter(Boolean) : [],
+        nou = I ? [...I.sesNou.filter(s => s.status !== "cancelled").sort(iasDupaZiSiOra).slice(0, 4).map(s => `\u0219edin\u021Ba din ${qe(s.date)}, ${Se(s.startMin)}`),
+            I.sesNou.length > 4 ? `\xEEnc\u0103 ${I.sesNou.length - 4}` : "", I.platiNou.length ? `pl\u0103\u021Bi de ${bani(I.platiNou)}` : "", I.scolarizare ? `\u0219colarizarea pus\u0103 pe ${qe(I.scolarizare.din)}` : ""].filter(Boolean) : [],
+        cutie = (titlu, L, gol, dt) => E("div", { className: "rounded-xl px-3.5 py-2.5 mb-2", "data-ias-dosar-parte": dt, style: { background: "var(--surface-2)", border: "1px solid var(--line)" } },
+            E("div", { className: "text-xs font-medium", style: { color: "var(--text)" } }, titlu),
+            E("div", { className: "text-xs mt-0.5", style: { color: "var(--muted)" } }, L.length ? L.join(" \xB7 ") : gol)),
+        apasa = () => {
+            if (!bun) return puneErr("Alege ziua de la care \xEEncepe dosarul nou.");
+            if (nr.trim() && nr.trim() === String(x.regNumber || "").trim()) return puneErr("Acesta e num\u0103rul dosarului vechi.");
+            if (x.enrollDate && data <= x.enrollDate) return puneErr(`Dosarul vechi a \xEEnceput pe ${qe(x.enrollDate)}. Cel nou \xEEncepe dup\u0103.`);
+            if (!(I.scolarizare && !sc.fel)) { let l = iasScolarizareLipsa(sc, set); if (l) return puneErr(l) }
+            salveaza({ nr: nr.trim(), grupa: grupa.trim(), data, sc: sc.fel ? sc : null })
+        };
+    return E(oi, {
+        open: !0, onClose: inchide, layer: Wt.form, title: "Dosar nou",
+        footer: E("div", null,
+            err ? E("p", { className: "text-xs mb-2", "data-ias-dosar-eroare": "", style: { color: "var(--bad)" } }, err) : null,
+            E(IasPereche, { fel: "fisa", onRenunta: inchide, onSalveaza: apasa, text: "\xCEncepe dosarul", marca: "data-ias-dosar-salveaza" }))
+    }, E("p", { className: "text-sm mb-3.5", style: { color: "var(--muted)" } }, `${x.name} o ia de la zero: \u0219edin\u021Be, bani, examene. Dosarul vechi se \xEEnchide, dar r\u0103m\xE2ne pe fi\u0219a lui.`),
+        E("div", { className: "grid grid-cols-2 gap-3" },
+            E(xe, { label: "Nr. dosar nou" }, E("input", { className: ie, inputMode: "numeric", value: nr, "data-ias-dosar-nr": "", onChange: q => { puneNr(q.target.value), puneErr("") } })),
+            E(xe, { label: "Grupa" }, E("input", { className: ie, inputMode: "numeric", value: grupa, onChange: q => puneGrupa(q.target.value) }))),
+        E(xe, { label: "\xCEncepe de la" }, E("input", { type: "date", className: ie, value: data, "data-ias-dosar-data": "", onChange: q => { puneData(q.target.value), puneErr("") } })),
+        I ? E("div", { className: "mb-3.5" },
+            cutie("R\u0103m\xE2ne pe dosarul vechi", vechi, "nimic", "vechi"),
+            cutie("Trece pe cel nou", nou, "nimic, porne\u0219te gol", "nou")) : null,
+        E("span", { className: "block text-xs font-medium text-slate-500 mb-1.5" }, I && I.scolarizare ? "\u0218colarizarea (o p\u0103strezi pe cea pus\u0103 deja sau adaugi alta)" : "\u0218colarizarea pentru dosarul nou"),
+        E(IasScolarizareAlege, { sc, setari: set, onAdaugaTaxa: adaugaTaxa, onSchimba: q => { puneSc(q), puneErr("") } }))
 }
 
 /* Școlarizarea încă necompletată. */
@@ -12166,17 +12070,15 @@ function IasTaxaNoua({ setari: iasS, plan: iasPlan, onAdauga: iasAdauga, onRenun
             type: "button", onClick: () => b("laScoala", !d.laScoala),
             className: "w-full flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 mb-3 text-left",
             style: { border: `1px solid ${d.laScoala ? "var(--accent-line)" : "var(--line)"}`, background: d.laScoala ? "var(--accent-soft)" : "var(--surface)" }
-        }, o.default.createElement("span", {
-            className: "flex items-center justify-center rounded-md shrink-0",
-            style: { width: 18, height: 18, border: `1.5px solid ${d.laScoala ? "var(--accent)" : "var(--line-2)"}`, background: d.laScoala ? "var(--accent)" : "transparent", color: "#3a2100", fontSize: 12, fontWeight: 900, lineHeight: 1 }
-        }, d.laScoala ? "✓" : ""), o.default.createElement("span", { className: "text-sm flex-1", style: { color: "var(--text)" } }, "Se achită la școală")),
-        o.default.createElement("div", { className: "flex gap-2" },
-            o.default.createElement("button", { type: "button", onClick: iasRenunta, className: "flex-1 py-2.5 rounded-xl border border-slate-200 text-sm text-slate-600" }, "Renunță"),
-            o.default.createElement("button", {
-                type: "button", disabled: !bun, "data-ias-taxa-adauga": "",
-                onClick: () => iasAdauga({ id: Vt("fee"), name: d.name.trim(), price: Number(d.price) || 0, hours: Number(d.hours) || 0, oreTip: iasPlan ? "included" : d.oreTip, laScoala: !!d.laScoala }),
-                className: "flex-1 py-2.5 rounded-xl bg-slate-900 text-white text-sm font-medium disabled:opacity-40"
-            }, "Adaugă")),
+        }, o.default.createElement(IasBifa, { pusa: d.laScoala }), o.default.createElement("span", { className: "text-sm flex-1", style: { color: "var(--text)" } }, "Se achită la școală")),
+        o.default.createElement(IasPereche, {
+            fel: "adauga",
+            onRenunta: iasRenunta,
+            onSalveaza: () => iasAdauga({ id: Vt("fee"), name: d.name.trim(), price: Number(d.price) || 0, hours: Number(d.hours) || 0, oreTip: iasPlan ? "included" : d.oreTip, laScoala: !!d.laScoala }),
+            text: "Adaugă",
+            oprit: !bun,
+            marca: "data-ias-taxa-adauga"
+        }),
         o.default.createElement("p", { className: "text-xs text-slate-400 mt-2" }, "Se păstrează \xEEn Finanțe → Taxe, ca s-o alegi și la alți elevi."))
 }
 
@@ -12284,13 +12186,12 @@ function IasScolarizareDialog({ elev: iasE, setari: iasS, onClose: iasInchide, o
         title: prov ? "Completează școlarizarea" : "Școlarizarea",
         footer: o.default.createElement("div", null,
             err ? o.default.createElement("p", { className: "text-xs mb-2", style: { color: "var(--bad)" } }, err) : null,
-            o.default.createElement("div", { className: "flex gap-2.5" },
-                o.default.createElement("button", { type: "button", onClick: iasInchide, className: "flex-1 py-3 rounded-xl border border-slate-200 text-slate-700 font-medium text-sm" }, "Renunță"),
-                o.default.createElement("button", {
-                    type: "button", "data-ias-scolarizare-salveaza": "",
-                    onClick: () => { let l = iasScolarizareLipsa(sc, iasS); l ? puneErr(l) : iasSalveaza(sc) },
-                    className: "flex-1 py-3 rounded-xl bg-slate-900 text-white font-medium text-sm"
-                }, "Salvează")))
+            o.default.createElement(IasPereche, {
+                fel: "fisa",
+                onRenunta: iasInchide,
+                onSalveaza: () => { let l = iasScolarizareLipsa(sc, iasS); l ? puneErr(l) : iasSalveaza(sc) },
+                marca: "data-ias-scolarizare-salveaza"
+            }))
     }, o.default.createElement("p", { className: "text-sm mb-3.5", style: { color: "var(--muted)" } },
         prov ? `Ce a plătit ${Ff(iasE)} la școală? Ce alegi aici ia locul ${(Number(veche.ore) || 0) === 1 ? "singurei ședințe socotite" : `celor ${Number(veche.ore) || 0} ${iasDe(Number(veche.ore) || 0)}ședințe socotite`} până acum.`
             : veche ? `Acum: ${iasDescriereScolarizare(veche, iasS)}. Ce alegi aici ia locul ei — taxele, orele și plățile puse atunci se retrag.`
@@ -12300,6 +12201,21 @@ function IasScolarizareDialog({ elev: iasE, setari: iasS, onClose: iasInchide, o
 }
 
 /* Pașii elevului nou. */
+/* Fișa goală a unui elev, cu tot ce are ea. O folosesc și pașii elevului nou, și
+   formularul întreg, ca să nu se nască două feluri de fișe. Pornește cu mașina
+   ta implicită; o poți schimba pe fișă. */
+function iasElevGol({ judet, limita, masina }) {
+    return {
+        name: "", lastName: "", firstName: "", sex: "", phone: "", birthDate: "", area: "",
+        county: judet || "B", regNumber: "", group: "", enrollDate: Be(),
+        licenseCategory: "B", masina: masina || "", defaultLocation: "", weeklyLimit: limita,
+        includedHours: 0, extraHours: 0,
+        examDate: "", examAttempts: 0, examResult: "", examPeriod: "",
+        theoryExamDate: "", theoryExamAttempts: 0, theoryExamResult: "",
+        availFrom: "", availTo: "", notes: ""
+    }
+}
+
 function IasVrajitor({
     open: iasDeschis,
     setari: iasS,
@@ -12318,12 +12234,8 @@ function IasVrajitor({
     poateInca: iasPoateInca = !0
 }) {
     let gol = () => ({
-            lastName: "", firstName: "", sex: "", phone: "", birthDate: "", area: "", lat: null, lng: null,
-            county: iasS && iasS.defaultCounty || "B",
-            regNumber: "", group: "", enrollDate: Be(),
-            limba: "", english: !1,
-            licenseCategory: "B", masina: iasMasinaImplicita(iasS || {}) || "",
-            defaultLocation: "", weeklyLimit: Number(iasS && iasS.defaultWeeklyLimit) || 2
+            ...iasElevGol({ judet: iasS && iasS.defaultCounty, limita: Number(iasS && iasS.defaultWeeklyLimit) || 2, masina: iasMasinaImplicita(iasS || {}) }),
+            lat: null, lng: null, limba: "", english: !1
         }),
         [d, puneD] = (0, o.useState)(gol),
         [sc, puneSc] = (0, o.useState)(() => iasScolarizareGoala(iasS)),
@@ -12351,8 +12263,6 @@ function IasVrajitor({
     }, [pas, !!facut]);
     if (!iasDeschis) return null;
     let b = (k, v) => { puneD(x => ({ ...x, [k]: v })), puneErr("") },
-        lei = iasS && iasS.currency || "lei",
-        planuri = iasPlanuri(iasS),
         cifre = x => String(x || "").replace(/\D/g, ""),
         acelasiNume = (d.lastName.trim() || d.firstName.trim()) && iasElevi.find(x => !x.withdrawn && `${x.lastName || ""} ${x.firstName || ""}`.trim().toLowerCase() === `${d.lastName.trim()} ${d.firstName.trim()}`.trim().toLowerCase()),
         acelasiTel = cifre(d.phone).length >= 9 && iasElevi.find(x => cifre(x.phone).slice(-9) === cifre(d.phone).slice(-9)),
@@ -12398,7 +12308,7 @@ function IasVrajitor({
         id: "nastere", grup: "Persoana", titlu: "C\xE2nd s-a născut?", optional: !0,
         sub: "Scrie CNP-ul și scot eu data — sau alege data direct.",
         lipsa: () => felNastere === "cnp" && cnp && !citit.ok ? "CNP-ul nu e bun: " + (citit.motiv || "verifică cifrele") + "." : "",
-        rezumat: () => d.birthDate ? `${iasDataLunga(d.birthDate)}${varsta != null ? ` · ${iasCu(varsta, "an", "ani")}` : ""}` : "",
+        rezumat: () => d.birthDate ? `${qe(d.birthDate)}${varsta != null ? ` · ${iasCu(varsta, "an", "ani")}` : ""}` : "",
         arata: () => o.default.createElement(o.default.Fragment, null,
             o.default.createElement(IasPastile, { optiuni: [["cnp", "Din CNP"], ["data", "Data nașterii"]], valoare: felNastere, onAlege: v => { puneFelNastere(v), puneErr("") }, numeDate: "nastere" }),
             o.default.createElement("div", { style: { marginTop: 14 } }, felNastere === "cnp" ? o.default.createElement(o.default.Fragment, null,
@@ -12415,7 +12325,7 @@ function IasVrajitor({
                 })),
                 citit.ok ? o.default.createElement("div", { className: "rounded-xl px-3.5 py-3 flex items-center gap-2.5", "data-ias-cnp-ok": citit.data, style: { background: "var(--ok-soft)", border: "1px solid var(--ok-line)" } },
                     o.default.createElement("span", { className: "text-lg", style: { color: "var(--ok)" } }, "✓"),
-                    o.default.createElement("span", { className: "text-sm", style: { color: "var(--text)" } }, `Născut${citit.sex === "f" ? "ă" : citit.sex === "m" ? "" : "(ă)"} pe ${iasDataLunga(citit.data)}`,
+                    o.default.createElement("span", { className: "text-sm", style: { color: "var(--text)" } }, `Născut${citit.sex === "f" ? "ă" : citit.sex === "m" ? "" : "(ă)"} pe ${qe(citit.data)}`,
                         vu(citit.data) != null ? ` · ${iasCu(vu(citit.data), "an", "ani")}` : "", citit.sex ? ` · ${citit.sex === "f" ? "feminin" : "masculin"}` : ""))
                     : cnp && !citit.gol ? o.default.createElement("p", { className: "text-xs", "data-ias-cnp-gresit": "", style: { color: citit.motiv && /mai sunt/.test(citit.motiv) ? "var(--muted-2)" : "var(--bad)" } }, "CNP: ", citit.motiv) : null,
                 nota("CNP-ul nu se păstrează \xEEn aplicație: din el răm\xE2n doar data nașterii și adresarea."))
@@ -12533,11 +12443,7 @@ function IasVrajitor({
             let ln = d.lastName.trim(), fn = d.firstName.trim();
             return {
                 ...d, lastName: ln, firstName: fn, name: `${ln} ${fn}`.trim(), phone: d.phone.trim(),
-                includedHours: 0, extraHours: 0,
-                examDate: "", examAttempts: 0, examResult: "", examPeriod: "",
-                theoryExamDate: "", theoryExamAttempts: 0, theoryExamResult: "",
-                availFrom: "", availTo: "",
-                weeklyLimit: Number(d.weeklyLimit) || 1, notes: ""
+                weeklyLimit: Number(d.weeklyLimit) || 1
             }
         },
         mergiLa = k => { directie.current = k > pas ? 1 : -1, punePas(k), puneErr("") },
@@ -12689,36 +12595,7 @@ function Wk({
     onSave: d,
     onDelete: f
 }) {
-    let p = () => ({
-            // elevul nou pornește cu mașina ta implicită; o poți schimba aici
-            masina: iasMasImp || "",
-            name: "",
-            lastName: "",
-            firstName: "",
-            sex: "",
-            phone: "",
-            regNumber: "",
-            group: "",
-            licenseCategory: "B",
-            county: r || "B",
-            area: "",
-            birthDate: "",
-            includedHours: 0,
-            extraHours: 0,
-            enrollDate: Be(),
-            examDate: "",
-            examAttempts: 0,
-            examResult: "",
-            examPeriod: "",
-            theoryExamDate: "",
-            theoryExamAttempts: 0,
-            theoryExamResult: "",
-            weeklyLimit: a,
-            availFrom: "",
-            availTo: "",
-            defaultLocation: "",
-            notes: ""
-        }),
+    let p = () => iasElevGol({ judet: r, limita: a, masina: iasMasImp }),
         [c, m] = (0, o.useState)(p()),
         // cum arăta fișa la deschidere, ca să știm dacă s-a schimbat ceva
         [iasInitial, iasPuneInitial] = (0, o.useState)(""),
@@ -12787,15 +12664,7 @@ function Wk({
         layer: Wt.form,
         footer: o.default.createElement("div", null, g && o.default.createElement("p", {
             className: "text-xs text-red-600 mb-2"
-        }, g), o.default.createElement("div", {
-            className: "flex gap-2.5"
-        }, o.default.createElement("button", {
-            onClick: u,
-            className: "flex-1 py-3 rounded-xl border border-slate-200 text-slate-700 font-medium text-sm"
-        }, "Renun\u021B\u0103"), o.default.createElement("button", {
-            onClick: M,
-            className: "flex-1 py-3 rounded-xl bg-slate-900 text-white font-medium text-sm"
-        }, e === "edit" ? "Salveaz\u0103 modific\u0103rile" : "Adaug\u0103 elev")))
+        }, g), o.default.createElement(IasPereche, { fel: "fisa", onRenunta: u, onSalveaza: M, text: e === "edit" ? "Salveaz\u0103 modific\u0103rile" : "Adaug\u0103 elev" }))
     }, o.default.createElement("p", {
         className: "text-xs text-slate-400 -mt-1 mb-3 text-center"
     }, e === "edit" ? "Actualizezi fi\u0219a unui cursant" : "Creezi fi\u0219a unui nou cursant"),
@@ -13053,19 +12922,7 @@ function Wk({
                 borderColor: "var(--line)",
                 background: "var(--surface)"
             }
-        }, o.default.createElement("span", {
-            className: "flex items-center justify-center rounded-md shrink-0",
-            style: {
-                width: 18,
-                height: 18,
-                border: `1.5px solid ${S?"var(--accent)":"var(--line-2)"}`,
-                background: S ? "var(--accent)" : "transparent",
-                color: "#3a2100",
-                fontSize: 12,
-                fontWeight: 900,
-                lineHeight: 1
-            }
-        }, S ? "\u2713" : ""), o.default.createElement("span", {
+        }, o.default.createElement(IasBifa, { pusa: S }), o.default.createElement("span", {
             className: "text-sm font-medium text-slate-800 flex-1"
         }, "OS \xB7 ore suplimentare"))
     })(),
@@ -13088,6 +12945,16 @@ function Wk({
         value: c.enrollDate,
         onChange: S => b("enrollDate", S.target.value)
     }))),
+    c.perfectionare ? null : o.default.createElement(xe, {
+        label: "Data absolvirii"
+    }, o.default.createElement("input", {
+        type: "date",
+        className: ie, "data-ias-absolvit": "",
+        value: c.absolvit || "",
+        onChange: S => b("absolvit", S.target.value)
+    }), o.default.createElement("span", {
+        className: "block text-xs mt-1.5", style: { color: "var(--muted-2)" }
+    }, c.absolvit ? `Dosarul e valabil p\xE2n\u0103 pe ${qe(iasPesteUnAn(c.absolvit))}.` : "De pe fi\u0219a de \u0219colarizare. Dosarul e valabil un an de la ea.")),
     o.default.createElement(xe, {
         label: "Situa\u021Bie"
     }, o.default.createElement("select", {
@@ -13253,7 +13120,7 @@ function Wk({
        automată, elevul învață pe automată — n-avea rost s-o scrii de două ori,
        ca pe urmă cele două să se bată cap în cap. */
     o.default.createElement("div", {
-        className: "grid grid-cols-1"
+        className: "grid"
     },
         o.default.createElement(xe, {
             label: "Ma\u0219ina lui"
@@ -13332,15 +13199,7 @@ function Wk({
         style: c.plecatPana
             ? { borderColor: "var(--accent-line)", background: "var(--accent-soft)" }
             : { borderColor: "var(--line)", background: "var(--surface)" }
-    }, o.default.createElement("span", {
-        className: "flex items-center justify-center rounded-md shrink-0",
-        style: {
-            width: 18, height: 18,
-            border: `1.5px solid ${c.plecatPana ? "var(--accent)" : "var(--line-2)"}`,
-            background: c.plecatPana ? "var(--accent)" : "transparent",
-            color: "#3a2100", fontSize: 12, fontWeight: 900, lineHeight: 1
-        }
-    }, c.plecatPana ? "\u2713" : ""), o.default.createElement("span", {
+    }, o.default.createElement(IasBifa, { pusa: c.plecatPana }), o.default.createElement("span", {
         className: "flex-1 min-w-0"
     }, o.default.createElement("span", {
         className: "block text-sm font-medium text-slate-800"
@@ -13458,12 +13317,7 @@ function Wk({
        în care cade. */
     o.default.createElement(xe, {
         label: "Ora"
-    }, o.default.createElement("select", {
-        className: ie,
-        value: c.theoryExamOra == null ? "" : c.theoryExamOra,
-        onChange: S => b("theoryExamOra", S.target.value === "" ? "" : Number(S.target.value))
-    }, o.default.createElement("option", { value: "" }, "nestabilit\u0103"),
-        mu.map(L => o.default.createElement("option", { key: L, value: L }, Se(L))))),
+    }, o.default.createElement(IasOra, { valoare: c.theoryExamOra, onAlege: S => b("theoryExamOra", S), nimic: "nestabilit\u0103" })),
     o.default.createElement(xe, {
         label: "Nr. sus\u021Bineri"
     }, o.default.createElement("input", {
@@ -13727,9 +13581,19 @@ function qk({
     onExameneDeschis: iasDuLaExamene,
     onLimba: iasPuneLimba,
     onAdaugaLimba: iasAdaugaLimba,
-    onCompleteaza: iasCompleteaza
+    onCompleteaza: iasCompleteaza,
+    elevi: iasElevi,
+    onDosarNou: iasDosarNouCere,
+    onDeschideElev: iasDeschideElev,
+    onUnesteDosar: iasUneste
 }) {
-    let [x, h] = (0, o.useState)(!1);
+    let [x, h] = (0, o.useState)(!1), [iasPlataVeche, iasPunePlataVeche] = (0, o.useState)(null);
+    /* Alt dosar pe ecran (cel nou, abia început, sau unul vechi): se arată de sus,
+       unde stau datoria veche și starea lui, nu de unde rămăseseși. */
+    let iasSus = (0, o.useRef)(null), iasCare = n && e ? `${e.id}|${iasDosareVechi(iasElevi, e.id).length}` : "";
+    (0, o.useLayoutEffect)(() => {
+        iasSus.current && iasCare && (iasTrageDerulant(iasSus.current).scrollTop = 0)
+    }, [iasCare]);
     /* Venit din înștiințarea „gata de sală": fișa nu se oprește aici, ci trece
        mai departe la formular, cu secțiunea Examene desfăcută. Acolo îi pui
        data, fără să mai umbli prin fișă. */
@@ -13740,19 +13604,16 @@ function qk({
         }
     }, [n, e, iasVreaExamene]);
     if (!n || !e) return null;
-    let y = iasImpartire(e, t, a).total,
-        _ = S0(t, e.id),
-        b = Math.max(0, Af(t, e.id) - _),
-        M = Math.max(0, y - _),
+    let { total: y, efectuate: _, programate: b, ramase: M } = iasCifre(e, t, a),
         S = Bw(e, t),
         k = jA(e, t, a),
         E = WA(t, e.id),
         B = Ow(e, t, a),
         $ = M0(e),
         G = B - $,
-        A = [...e.payments || []].sort((R, K) => (K.date || "").localeCompare(R.date || "")),
-        O = t.filter(R => R.studentId === e.id).sort((R, K) => (K.date + Se(K.startMin)).localeCompare(R.date + Se(R.startMin))),
-        N = t.filter(R => R.studentId === e.id && (R.status === "scheduled" || R.status === "pending") && R.date >= Be()).sort((R, K) => (R.date + Se(R.startMin)).localeCompare(K.date + Se(K.startMin))),
+        A = [...e.payments || []].sort(iasNoiIntai),
+        O = iasAleElevului(t, e.id).slice().sort((R, K) => iasDupaZiSiOra(K, R)),
+        N = iasAleElevului(t, e.id).filter(R => (R.status === "scheduled" || R.status === "pending") && R.date >= Be()).sort(iasDupaZiSiOra),
         C = N.filter(R => R.location).map(R => ({
             n: iasLocSpus(R.location, iasLimbaDe(e)),
             link: iasLocLink(a, R.location, e, R)
@@ -13765,12 +13626,19 @@ ${C.map(R=>`${R.n}: ${R.link}`).join(`
 ${N.map(R=>`• ${fo(R.date)}, ${iasDeLaPana(R.startMin, R.startMin+or(R,a))}${R.location?` · ${iasLocSpus(R.location)}`:""}`).join(`
 `)}${W}
 Te rog confirm\u0103. Mul\u021Bumesc!`;
+    /* Cu dosarul expirat, întâi îți trebuie „Dosar nou", nu adeverința sau
+       ședințele: stă sus. Altfel, la locul lui, lângă datele elevului. */
+    let iasDosarul = !e.dosarInchis && iasDosarNouCere ? o.default.createElement(IasDosarFisa, {
+            elev: e, elevi: iasElevi, sesiuni: t, onNou: () => iasDosarNouCere(e.id), onDeschide: iasDeschideElev
+        }) : null,
+        iasTermen = iasDosarul && iasDosarExpira(e, t),
+        iasDosarSus = !!iasTermen && iasTermen.zile < 0 && !iasTermen.estimat;
     return o.default.createElement(oi, {
         open: n,
         onClose: r,
         title: e.name
     }, o.default.createElement("div", {
-        className: "relative -mx-5 -mt-4 px-5 pt-5 pb-3 mb-4",
+        className: "relative px-5 pt-5 pb-3 mb-4",
         style: { overflow: "hidden" }
     }, o.default.createElement(IasFasieDrum, { inaltime: 104 }),
         o.default.createElement("div", { className: "relative" }, o.default.createElement("div", {
@@ -13778,9 +13646,9 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
     }, o.default.createElement(Lf, {
         student: e,
         size: 18,
-                sesiuni: n.sessions,
-                setari: n.settings
-            }), o.default.createElement(Bf, {
+        sesiuni: t,
+        setari: a
+    }), o.default.createElement(Bf, {
         student: e,
         county: e.county,
         h: 28
@@ -13799,6 +13667,15 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
     }), e.phone && o.default.createElement(tS, {
         phone: e.phone
     })))),
+    o.default.createElement("span", { ref: iasSus, "data-ias-fisa-sus": "", "aria-hidden": "true" }),
+    e.dosarInchis ? o.default.createElement(IasDosarInchis, {
+        key: "inchis-" + e.id, elev: e, elevi: iasElevi, onDeschide: iasDeschideElev, onUneste: iasUneste,
+        poateUni: iasSePoateUni({ students: iasElevi || [] }, e)
+    }) : iasElevi ? o.default.createElement(IasDatorieVeche, {
+        datorii: iasDatoriiVechi({ students: iasElevi, sessions: t, settings: a }, e.id), moneda: a.currency,
+        onAchita: (iasX, iasR) => iasPunePlataVeche({ id: iasX.id, nume: `${e.name} \xB7 dosarul vechi`, rest: iasR }), onDeschide: iasDeschideElev
+    }) : null,
+    iasDosarSus ? iasDosarul : null,
     e.examResult === "promovat" && o.default.createElement("div", {
         className: "relative overflow-hidden rounded-xl px-3.5 py-3.5 mb-4 text-center",
         style: {
@@ -13848,7 +13725,6 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
     (() => {
         let iasH = iasTinutDeoparte(e, t, a);
         if (!iasH) return null;
-        let iasFacut = S0(t, e.id) >= iasImpartire(e, t, a).total;
         return o.default.createElement("div", {
             className: "rounded-xl px-3.5 py-3 mb-4", "data-ias-pastrat": iasH.ramase > 0 ? "pastrate" : "terminat",
             style: { background: "var(--accent-soft)", border: "1px solid var(--accent-line)" }
@@ -13858,7 +13734,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
             className: "text-xs text-slate-500 mt-0.5 mb-2.5"
         }, iasH.ramase > 0
             ? `${iasH.ramase === 1 ? "Ultima ședință e păstrată" : `Ultimele ${iasH.ramase} ${iasDe(iasH.ramase)}ședințe sunt păstrate`} până la adeverință. Nu intră în plan până nu i-o eliberezi.`
-            : iasFacut ? "Și-a făcut toate ședințele. Ca să-l programezi din nou, îi trebuie adeverința."
+            : iasH.facut ? "Și-a făcut toate ședințele. Ca să-l programezi din nou, îi trebuie adeverința."
             : "Are toate ședințele programate. După ele, ca să-l programezi din nou, îi trebuie adeverința."),
             o.default.createElement("button", {
                 onClick: () => v(e.id), "data-ias-elibereaza": "",
@@ -13897,7 +13773,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
         className: "rounded-2xl px-4 py-4 mb-3",
         style: { background: "var(--surface-2)", border: "1px solid var(--line)" }
     },
-        o.default.createElement("div", { className: "flex items-center gap-4" },
+        o.default.createElement("div", { className: "flex items-center" },
             o.default.createElement(IasCadran, { facute: _, total: y, size: 92 }),
             o.default.createElement("div", { className: "flex-1 min-w-0" },
                 o.default.createElement("div", { className: "flex items-baseline gap-1.5" },
@@ -13926,7 +13802,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
                 }, M > 0 ? `${M} r\u0103mase` : "toate f\u0103cute"))),
         /* Ședința nouă stă chiar lângă numărul de ore: e fapta care urmează
            firesc după ce te-ai uitat câte au mai rămas. */
-        o.default.createElement("div", { className: "mt-3" }, o.default.createElement("div", {
+        e.dosarInchis ? null : o.default.createElement("div", { className: "mt-3" }, o.default.createElement("div", {
         className: "flex gap-2 mb-2.5"
     }, o.default.createElement("button", {
         onClick: i,
@@ -13986,7 +13862,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
     }, "programate \xEEn calendar: ", b, " (nu scad r\u0103masele p\xE2n\u0103 nu sunt efectuate)"), E > 0 && o.default.createElement("div", {
         className: "text-xs text-violet-600 mt-1.5"
     }, "din care cu al\u021Bi instructori: ", E)),
-    e.examDate && e.examDate <= Be() && e.examResult !== "promovat" && o.default.createElement("div", {
+    !e.dosarInchis && e.examDate && e.examDate <= Be() && e.examResult !== "promovat" && o.default.createElement("div", {
         className: "rounded-xl px-3.5 py-3 mb-4",
         style: {
             border: "1px solid var(--violet)"
@@ -14010,7 +13886,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
     (() => {
         /* Teoreticul se notează la fel ca practicul, cu contorul lui de
            susțineri. Apare doar după ce a trecut ziua examenului. */
-        if (!e.theoryExamDate || e.theoryExamDate > Be() || e.theoryExamResult === "promovat") return null;
+        if (e.dosarInchis || !e.theoryExamDate || e.theoryExamDate > Be() || e.theoryExamResult === "promovat") return null;
         return o.default.createElement("div", {
             className: "rounded-xl px-3.5 py-3 mb-4",
             style: { border: "1px solid var(--info-line)", background: "var(--info-soft)" }
@@ -14085,7 +13961,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
     iasPunctAcasa(e) ? o.default.createElement("a", {
         href: Fn(e) ? `https://maps.google.com/?q=${e.lat},${e.lng}` : e.domLink,
         target: "_blank", rel: "noopener noreferrer",
-        className: "col-span-2 flex items-center gap-2.5 rounded-xl px-3 py-2.5 -mx-0.5",
+        className: "col-span-2 flex items-center gap-2.5 rounded-xl px-3 py-2.5",
         style: { background: "var(--surface-2)", border: "1px solid var(--line)" }
     },
         o.default.createElement(dn, { size: 16, className: "shrink-0", style: { color: "var(--accent)" } }),
@@ -14133,6 +14009,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
     }, "Zona de domiciliu"), o.default.createElement("div", {
         className: "text-slate-800"
     }, e.area))),
+    iasDosarSus ? null : iasDosarul,
     o.default.createElement("div", {
         className: `rounded-xl border px-3.5 py-3 mb-4 ${G>0?"bg-amber-50 border-amber-200":"bg-emerald-50 border-emerald-200"}`
     }, o.default.createElement("div", {
@@ -14144,7 +14021,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
     }, G > 0 ? "Datorie ore" : "Achitat la zi"), o.default.createElement("div", {
         className: "text-xs text-slate-500 mt-0.5"
     }, "Acumulat: ", B.toLocaleString("ro-RO"), " \xB7 Pl\u0103tit: ", $.toLocaleString("ro-RO"), " ", a.currency), (() => {
-        let R = t.filter(ne => ne.studentId === e.id && ne.status !== "cancelled" && !ne.otherInstructor && ne.type !== "included").length,
+        let R = iasAleElevului(t, e.id).filter(ne => ne.status !== "cancelled" && !ne.otherInstructor && ne.type !== "included").length,
             K = Math.max(0, (Number(e.extraHours) || 0) - R);
         return K > 0 ? o.default.createElement("div", {
             className: "text-xs text-slate-400 mt-0.5"
@@ -14222,7 +14099,7 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
             o.default.createElement("div", null,
                 iasM.map(iasRandMem),
                 iasM.length && iasN.length ? o.default.createElement("div", {
-                    className: "my-2", style: { borderTop: "1px solid var(--line)" }
+                    style: { borderTop: "1px solid var(--line)" }
                 }) : null,
                 iasN.map(iasRandNota)));
     })(),
@@ -14304,6 +14181,13 @@ Te rog confirm\u0103. Mul\u021Bumesc!`;
         onSave: (R, K) => {
             h(!1), d(e.id, R, K)
         }
+    }), o.default.createElement(Pk, {
+        open: !!iasPlataVeche,
+        studentName: iasPlataVeche ? iasPlataVeche.nume : "",
+        outstanding: iasPlataVeche ? iasPlataVeche.rest : 0,
+        currency: a.currency,
+        onClose: () => iasPunePlataVeche(null),
+        onSave: (R, K) => { let iasId = iasPlataVeche.id; iasPunePlataVeche(null), d(iasId, R, K) }
     }))
 }
 
@@ -14511,17 +14395,11 @@ function jk({
         }];
 
     function S(N) {
-        l(C => {
-            let W = new Set(C);
-            return W.has(N) ? W.delete(N) : W.add(N), W
-        }), p(null)
+        l(C => iasComuta(C, N)), p(null)
     }
 
     function k(N) {
-        d(C => {
-            let W = new Set(C);
-            return W.has(N) ? W.delete(N) : W.add(N), W
-        }), p(null)
+        d(C => iasComuta(C, N)), p(null)
     }
     let E = i.length > 0 && i.every(N => s.has(N.id)),
         B = i.length > 0 && i.every(N => u.has(N.id));
@@ -14689,19 +14567,7 @@ function jk({
             type: "button",
             onClick: () => k(N.id),
             className: "flex items-center gap-1.5 mt-1"
-        }, o.default.createElement("span", {
-            className: "flex items-center justify-center rounded shrink-0",
-            style: {
-                width: 14,
-                height: 14,
-                border: `1.5px solid ${u.has(N.id)?"var(--accent)":"var(--line-2)"}`,
-                background: u.has(N.id) ? "var(--accent)" : "transparent",
-                color: "#3a2100",
-                fontSize: 10,
-                fontWeight: 900,
-                lineHeight: 1
-            }
-        }, u.has(N.id) ? "\u2713" : ""), o.default.createElement("span", {
+        }, o.default.createElement(IasBifa, { pusa: u.has(N.id), latura: 14 }), o.default.createElement("span", {
             className: "text-xs text-slate-400"
         }, "include \u0219edin\u021Bele rezervate"))), o.default.createElement("div", {
             className: "flex items-center gap-1 shrink-0"
@@ -14857,13 +14723,48 @@ function jk({
     }, "Renun\u021B\u0103 la propunere")) : null))
 }
 
-function aS(n, e) {
-    return (n.varsaminte || []).filter(t => (t.date || "").startsWith(e)).sort((t, a) => (a.date || "").localeCompare(t.date || ""))
-}
-var gu = n => (n || []).reduce((e, t) => e + (Number(t.amount) || 0), 0);
+/* ============ BANII ÎNCASAȚI ȘI CEI DUȘI LA ȘCOALĂ ============
+   Cine a încasat o plată — tu sau școala — și cât mai ai de dus se socotesc doar
+   aici. Ecranul Finanțe, raportul de bani și „de unde vin banii” citesc aceleași
+   cifre. Ce nu e scris anume „la școală” e la tine. */
+var iasLaScoala = p => p.collector === "school",
+    iasLaMine = p => !iasLaScoala(p),
+    gu = n => (n || []).reduce((e, t) => e + (Number(t.amount) || 0), 0),
+    iasNoiIntai = (a, b) => (b.date || "").localeCompare(a.date || "");
 
-function Ef(n) {
-    return (n.students || []).reduce((e, t) => e + (t.payments || []).filter(a => a.collector !== "school").reduce((a, r) => a + (Number(r.amount) || 0), 0), 0)
+/* Plățile elevilor, câte un rând pentru fiecare, cu elevul lângă ea. Cu luna
+   dată („2026-12"), doar cele din luna aceea. */
+function iasPlati(elevi, luna) {
+    return (elevi || []).flatMap(q => (q.payments || [])
+        .filter(p => !luna || (p.date || "").startsWith(luna))
+        .map(p => ({ ...p, student: q.name, studentId: q.id })))
+}
+
+/* Vărsămintele dintr-o lună, cele noi întâi. */
+function aS(n, e) {
+    return (n.varsaminte || []).filter(t => (t.date || "").startsWith(e)).sort(iasNoiIntai)
+}
+
+/* De la început: cât ai încasat tu, cât ai dus la școală și cu ce ai rămas de dus. */
+function iasDeDus(n) {
+    let incasat = gu(iasPlati(n.students).filter(iasLaMine)), dus = gu(n.varsaminte);
+    return { incasat: incasat, dus: dus, rest: incasat - dus }
+}
+
+/* „Mai ai de dus la școală” sau „Ai dus tot”, cu socoteala dedesubt — aceeași în
+   Finanțe și în raport. În Finanțe se atinge și arată de unde vin banii. */
+function IasRestDeDus({ stare, bani, onVezi }) {
+    let D = iasDeDus(stare), are = D.rest > 0, cul = are ? "var(--accent-ink)" : "var(--ok)", E = o.default.createElement;
+    return E("div", {
+        className: `rounded-xl border px-3.5 py-3 ${onVezi ? "mb-3" : "mt-3"}`,
+        ...(onVezi ? { onClick: onVezi, role: "button", tabIndex: 0 } : {}),
+        style: are ? { background: "var(--accent-soft)", borderColor: "var(--accent-line)" } : { background: "var(--ok-soft)", borderColor: "var(--ok-line)" }
+    }, E("div", { className: "flex items-center justify-between gap-2" },
+        E("div", { className: "min-w-0" },
+            E("div", { className: "text-sm font-medium", style: { color: cul } }, are ? "Mai ai de dus la \u0219coal\u0103" : "Ai dus tot",
+                onVezi ? E("span", { className: "ml-1.5 text-xs font-normal text-slate-400" }, "\u2014 vezi de unde vin") : null),
+            E("div", { className: "text-xs text-slate-500 mt-0.5" }, `De la \xEEnceput: \xEEncasat ${onVezi ? "" : "de tine "}${bani(D.incasat)} \xB7 dus ${bani(D.dus)}`)),
+        E("span", { className: "font-mono-time text-lg font-semibold shrink-0", style: { color: cul } }, bani(Math.abs(D.rest)))))
 }
 
 function Xk({
@@ -14877,14 +14778,12 @@ function Xk({
     let i = e.settings.currency,
         s = g => `${Math.round(g||0).toLocaleString("ro-RO")} ${i}`,
         l = (e.students || []).map(g => {
-            let v = (g.payments || []).filter(h => (h.date || "").startsWith(t)),
-                w = v.filter(h => h.collector !== "school").reduce((h, y) => h + (Number(y.amount) || 0), 0),
-                x = v.filter(h => h.collector === "school").reduce((h, y) => h + (Number(y.amount) || 0), 0);
+            let v = iasPlati([g], t);
             return {
                 id: g.id,
                 nume: g.name,
-                laTine: w,
-                laScoala: x
+                laTine: gu(v.filter(iasLaMine)),
+                laScoala: gu(v.filter(iasLaScoala))
             }
         }).filter(g => g.laTine || g.laScoala).sort((g, v) => g.nume.localeCompare(v.nume, "ro")),
         u = l.reduce((g, v) => ({
@@ -14896,50 +14795,14 @@ function Xk({
         }),
         d = aS(e, t),
         f = gu(d),
-        p = Ef(e) - gu(e.varsaminte),
         c = "px-2 py-2 text-right font-mono-time",
         m = "px-2 py-2 text-xs font-medium text-slate-500 border-b border-slate-200";
-    return o.default.createElement("div", {
-        className: "fixed inset-0 raport-overlay ecran-peste",
-        style: {
-            zIndex: Wt.form,
-            background: "var(--bg)"
-        }
-    }, o.default.createElement("div", {
-        className: "h-full overflow-y-auto raport-print",
-        style: {
-            paddingTop: "env(safe-area-inset-top)"
-        }
-    }, o.default.createElement("div", {
-        className: "px-4 py-4"
-    }, o.default.createElement("div", {
-        className: "flex items-center justify-between gap-2 mb-1 fara-print"
-    }, o.default.createElement("h2", {
-        className: "font-display text-lg font-semibold text-slate-900 uppercase tracking-wide"
-    }, "Raport bani"), o.default.createElement("button", {
-        onClick: r,
-        "aria-label": "\xCEnchide",
-        className: "btn-inchide p-2 rounded-full text-slate-500"
-    }, o.default.createElement(ir, {
-        size: 20
-    }))), o.default.createElement("div", {
-        className: "doar-print",
-        style: {
-            display: "none"
-        }
-    }, o.default.createElement("div", {
-        style: {
-            fontSize: "16pt",
-            fontWeight: 700
-        }
-    }, fn.mark, " \xB7 Raport bani"), o.default.createElement("div", {
-        style: {
-            fontSize: "10pt",
-            marginBottom: "10pt"
-        }
-    }, a, " \xB7 generat la ", qe(Be()))), o.default.createElement("p", {
-        className: "text-xs text-slate-400 mb-3 fara-print"
-    }, "Pl\u0103\u021Bile lunii, dup\u0103 cine le-a \xEEncasat, \u0219i banii du\u0219i la \u0219coal\u0103."), l.length === 0 ? o.default.createElement("div", {
+    return o.default.createElement(IasRaport, {
+        titlu: "Raport bani",
+        antetTipar: `${a} \xB7 generat la ${qe(Be())}`,
+        nota: "Pl\u0103\u021Bile lunii, dup\u0103 cine le-a \xEEncasat, \u0219i banii du\u0219i la \u0219coal\u0103.",
+        onClose: r
+    }, l.length === 0 ? o.default.createElement("div", {
         className: "text-center py-8 text-sm text-slate-400"
     }, "Nicio plat\u0103 \xEEn ", a, ".") : o.default.createElement("div", {
         className: "overflow-x-auto mb-5"
@@ -14998,46 +14861,7 @@ function Xk({
         colSpan: 2
     }, "Total dus"), o.default.createElement("td", {
         className: `${c} border-t border-slate-300 text-slate-900 font-semibold`
-    }, s(f))))), o.default.createElement("div", {
-        className: "rounded-xl border px-3.5 py-3 mt-3",
-        style: p > 0 ? {
-            background: "var(--accent-soft)",
-            borderColor: "var(--accent-line)"
-        } : {
-            background: "var(--ok-soft)",
-            borderColor: "var(--ok-line)"
-        }
-    }, o.default.createElement("div", {
-        className: "flex items-center justify-between gap-2"
-    }, o.default.createElement("div", {
-        className: "min-w-0"
-    }, o.default.createElement("div", {
-        className: "text-sm font-medium",
-        style: {
-            color: p > 0 ? "var(--accent-ink)" : "var(--ok)"
-        }
-    }, p > 0 ? "Mai ai de dus la \u0219coal\u0103" : "Ai dus tot"), o.default.createElement("div", {
-        className: "text-xs text-slate-500 mt-0.5"
-    }, "De la \xEEnceput: \xEEncasat de tine ", s(Ef(e)), " \xB7 dus ", s(gu(e.varsaminte)))), o.default.createElement("span", {
-        className: "font-mono-time text-lg font-semibold shrink-0",
-        style: {
-            color: p > 0 ? "var(--accent-ink)" : "var(--ok)"
-        }
-    }, s(Math.abs(p))))), o.default.createElement("div", {
-        className: "mt-5 space-y-2 fara-print"
-    }, o.default.createElement("button", {
-        onClick: () => {
-            try {
-                window.print()
-            } catch {}
-        },
-        className: "w-full py-3 rounded-xl bg-slate-900 text-white font-medium text-sm flex items-center justify-center gap-2"
-    }, o.default.createElement(fa, {
-        size: 15
-    }), "Salveaz\u0103 ca PDF"), o.default.createElement("button", {
-        onClick: r,
-        className: "w-full py-2.5 rounded-xl border border-slate-200 text-slate-600 text-sm"
-    }, "\xCEnchide")))))
+    }, s(f))))), o.default.createElement(IasRestDeDus, { stare: e, bani: s }))
 }
 
 function Yk({
@@ -15055,11 +14879,7 @@ function Yk({
     }), [d, f] = (0, o.useState)(null), [p, c] = (0, o.useState)(null), [m, g] = (0, o.useState)(null), [v, w] = (0, o.useState)(null), [x, h] = (0, o.useState)(!1), [iasProven, iasVeziProven] = (0, o.useState)(!1), y = Ww(n.sessions, n.settings, l), _ = JA(n.sessions, l, n.settings), b = (() => {
         let [q, de] = l.split("-").map(Number);
         return Gw(q, de - 1)
-    })(), M = n.settings.workingDaysOverrides && n.settings.workingDaysOverrides[l], S = M != null && M !== "", k = n.students.reduce((q, de) => q + (de.payments || []).filter(ge => (ge.date || "").startsWith(l) && ge.collector !== "school").reduce((ge, ye) => ge + (Number(ye.amount) || 0), 0), 0), E = n.students.reduce((q, de) => q + (de.payments || []).filter(ge => (ge.date || "").startsWith(l) && ge.collector === "school").reduce((ge, ye) => ge + (Number(ye.amount) || 0), 0), 0), B = n.students.flatMap(q => (q.payments || []).filter(de => (de.date || "").startsWith(l)).map(de => ({
-        ...de,
-        student: q.name,
-        studentId: q.id
-    }))).sort((q, de) => (de.date || "").localeCompare(q.date || "")), $ = n.students.reduce((q, de) => q + Math.max(0, Hw(de, n.sessions, n.settings)), 0);
+    })(), M = n.settings.workingDaysOverrides && n.settings.workingDaysOverrides[l], S = M != null && M !== "", B = iasPlati(n.students, l).sort(iasNoiIntai), k = gu(B.filter(iasLaMine)), E = gu(B.filter(iasLaScoala)), $ = n.students.reduce((q, de) => q + Math.max(0, Hw(de, n.sessions, n.settings)), 0);
 
     function G(q) {
         let [de, ge] = l.split("-").map(Number), ye = new Date(de, ge - 1 + q, 1);
@@ -15128,7 +14948,7 @@ function Yk({
         }], iasChei.filter(k => /[Oo]vertime$/.test(k)).map(k => iasRandLimba(k, !0))),
         X = q => `${(q||0).toLocaleString("ro-RO")} ${n.settings.currency}`,
         R = aS(n, l),
-        K = Ef(n) - gu(n.varsaminte);
+        K = iasDeDus(n).rest;
 
     function ne() {
         let q = Number(v.amount) || 0;
@@ -15246,37 +15066,7 @@ function Yk({
         }, X(Number(q.amount) || 0)), o.default.createElement(ka, {
             size: 14,
             className: "text-slate-300"
-        }))))) : m === "varsaminte" ? o.default.createElement(o.default.Fragment, null, o.default.createElement("div", {
-            className: "rounded-xl border px-3.5 py-3 mb-3",
-            onClick: () => iasVeziProven(!0),
-            role: "button",
-            tabIndex: 0,
-            style: K > 0 ? {
-                background: "var(--accent-soft)",
-                borderColor: "var(--accent-line)"
-            } : {
-                background: "var(--ok-soft)",
-                borderColor: "var(--ok-line)"
-            }
-        }, o.default.createElement("div", {
-            className: "flex items-center justify-between gap-2"
-        }, o.default.createElement("div", {
-            className: "min-w-0"
-        }, o.default.createElement("div", {
-            className: "text-sm font-medium",
-            style: {
-                color: K > 0 ? "var(--accent-ink)" : "var(--ok)"
-            }
-        }, K > 0 ? "Mai ai de dus la \u0219coal\u0103" : "Ai dus tot", o.default.createElement("span", {
-            className: "ml-1.5 text-xs font-normal text-slate-400"
-        }, "\u2014 vezi de unde vin")), o.default.createElement("div", {
-            className: "text-xs text-slate-500 mt-0.5"
-        }, "De la \xEEnceput: \xEEncasat ", X(Ef(n)), " \xB7 dus ", X(gu(n.varsaminte)))), o.default.createElement("span", {
-            className: "font-mono-time text-lg font-semibold shrink-0",
-            style: {
-                color: K > 0 ? "var(--accent-ink)" : "var(--ok)"
-            }
-        }, X(Math.abs(K))))), v ? o.default.createElement("div", {
+        }))))) : m === "varsaminte" ? o.default.createElement(o.default.Fragment, null, o.default.createElement(IasRestDeDus, { stare: n, bani: X, onVezi: () => iasVeziProven(!0) }), v ? o.default.createElement("div", {
             className: "bg-slate-50 rounded-xl p-3.5 mb-3"
         }, o.default.createElement("div", {
             className: "grid grid-cols-2 gap-3"
@@ -15314,15 +15104,7 @@ function Yk({
                 note: q.target.value
             }),
             placeholder: "Ex: chitan\u021Ba 128, pentru grupa 12"
-        })), o.default.createElement("div", {
-            className: "flex gap-2"
-        }, o.default.createElement("button", {
-            onClick: () => w(null),
-            className: "flex-1 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-600"
-        }, "Renun\u021B\u0103"), o.default.createElement("button", {
-            onClick: ne,
-            className: "flex-1 py-2.5 rounded-lg bg-slate-900 text-white text-sm"
-        }, "Salveaz\u0103")), v.id && o.default.createElement("button", {
+        })), o.default.createElement(IasPereche, { fel: "mediu", onRenunta: () => w(null), onSalveaza: ne }), v.id && o.default.createElement("button", {
             onClick: () => {
                 s((n.varsaminte || []).filter(q => q.id !== v.id)), w(null)
             },
@@ -15453,15 +15235,7 @@ function Yk({
                 ...p,
                 hoursPerSession: q.target.value
             })
-        }))), o.default.createElement("div", {
-            className: "flex gap-2"
-        }, o.default.createElement("button", {
-            onClick: () => c(null),
-            className: "flex-1 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
-        }, "Renun\u021B\u0103"), o.default.createElement("button", {
-            onClick: C,
-            className: "flex-1 py-2 rounded-lg bg-slate-900 text-white text-sm"
-        }, "Salveaz\u0103"))) : o.default.createElement("button", {
+        }))), o.default.createElement(IasPereche, { onRenunta: () => c(null), onSalveaza: C })) : o.default.createElement("button", {
             onClick: () => c({
                 ...sr.employer,
                 ...n.settings.employer
@@ -15523,15 +15297,7 @@ function Yk({
                 ...d,
                 price: q.target.value
             })
-        }), o.default.createElement("div", {
-            className: "flex gap-2"
-        }, o.default.createElement("button", {
-            onClick: () => f(null),
-            className: "flex-1 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
-        }, "Renun\u021B\u0103"), o.default.createElement("button", {
-            onClick: O,
-            className: "flex-1 py-2 rounded-lg bg-slate-900 text-white text-sm"
-        }, "Salveaz\u0103"))) : o.default.createElement("button", {
+        }), o.default.createElement(IasPereche, { onRenunta: () => f(null), onSalveaza: O })) : o.default.createElement("button", {
             onClick: () => f({
                 name: "",
                 price: ""
@@ -15749,11 +15515,7 @@ ${i}`, l = `Ce \u021Bi-ar pl\u0103cea s\u0103 fac\u0103 aplica\u021Bia:
 
 --- date tehnice ---
 ${i}`;
-    async function u() {
-        try {
-            await navigator.clipboard.writeText(If), t(!0), setTimeout(() => t(!1), 2e3)
-        } catch {}
-    }
+    let u = () => iasCopiazaText(If, t);
     return o.default.createElement("div", {
         className: "space-y-2.5"
     }, o.default.createElement(xe, {
@@ -15815,9 +15577,7 @@ function e3({
 }) {
     let [iasCauta, iasPuneCauta] = (0, o.useState)(""),
         [iasGrup, iasPuneGrup] = (0, o.useState)(iasSetariTinut.grup);
-    let [h, y] = (0, o.useState)(!1), [_, b] = (0, o.useState)(null), [M, S] = (0, o.useState)(""), k = (0, o.useRef)(null), [E, B] = (0, o.useState)(""), [$, G] = (0, o.useState)(null), [A, O] = (0, o.useState)(null), [N, C] = (0, o.useState)(!1), [W, X] = (0, o.useState)(""), [R, K] = (0, o.useState)(!1), [ne, Y] = (0, o.useState)(null), J = n.settings, z = Array.from({
-        length: 48
-    }, (H, L) => L * 30), q = [{
+    let [h, y] = (0, o.useState)(!1), [_, b] = (0, o.useState)(null), [M, S] = (0, o.useState)(""), k = (0, o.useRef)(null), [E, B] = (0, o.useState)(""), [$, G] = (0, o.useState)(null), [A, O] = (0, o.useState)(null), [N, C] = (0, o.useState)(!1), [W, X] = (0, o.useState)(""), [R, K] = (0, o.useState)(!1), [ne, Y] = (0, o.useState)(null), J = n.settings, q = [{
         id: "system",
         label: "Sistem",
         Icon: lo
@@ -15875,13 +15635,8 @@ function e3({
     function Ne(H) {
         B("");
         try {
-            let L = JSON.parse(H);
-            if (L.kind === Rw && L.student) {
-                O(L);
-                return
-            }
-            if (!Array.isArray(L.students) || !Array.isArray(L.sessions)) throw new Error("structura");
-            G(Uw(L))
+            let L = iasCitesteFisier(H);
+            L.elev ? O(L.elev) : G(L.backup)
         } catch {
             B("Acesta nu pare a fi un fi\u0219ier valid al aplica\u021Biei.")
         }
@@ -16059,27 +15814,9 @@ function e3({
                 className: "grid grid-cols-2 gap-3"
             }, o.default.createElement(xe, {
                 label: "Ora de start"
-            }, o.default.createElement("select", {
-                className: ie,
-                value: J.startMin,
-                onChange: H => e({
-                    startMin: Number(H.target.value)
-                })
-            }, z.map(H => o.default.createElement("option", {
-                key: H,
-                value: H
-            }, Se(H))))), o.default.createElement(xe, {
+            }, o.default.createElement(IasOra, { valoare: J.startMin, onAlege: H => e({ startMin: H }) })), o.default.createElement(xe, {
                 label: "Ora de final"
-            }, o.default.createElement("select", {
-                className: ie,
-                value: J.endMin,
-                onChange: H => e({
-                    endMin: Number(H.target.value)
-                })
-            }, z.map(H => o.default.createElement("option", {
-                key: H,
-                value: H
-            }, Se(H)))))),
+            }, o.default.createElement(IasOra, { valoare: J.endMin, onAlege: H => e({ endMin: H }) }))),
             /* Programul de bază e cel de sus. Sub el, fiecare zi poate avea
                orele ei: de luni până vineri începi mai târziu, dacă ai de dus
                copilul undeva, iar sâmbăta poți porni cu noaptea în cap. Zilele
@@ -16124,17 +15861,9 @@ function e3({
                             }, Tw[H]),
                             iasAre
                                 ? o.default.createElement("div", { className: "flex items-center gap-1.5 flex-1" },
-                                    o.default.createElement("select", {
-                                        className: ie + " text-xs", style: { padding: "6px 8px" },
-                                        value: iasS,
-                                        onChange: (ev) => iasPune({ startMin: Number(ev.target.value) })
-                                    }, z.map(L => o.default.createElement("option", { key: L, value: L }, Se(L)))),
+                                    o.default.createElement(IasOra, { clasa: ie + " text-xs", stil: { padding: "6px 8px" }, valoare: iasS, onAlege: L => iasPune({ startMin: L }) }),
                                     o.default.createElement("span", { className: "text-xs text-slate-400" }, "\u2013"),
-                                    o.default.createElement("select", {
-                                        className: ie + " text-xs", style: { padding: "6px 8px" },
-                                        value: iasE,
-                                        onChange: (ev) => iasPune({ endMin: Number(ev.target.value) })
-                                    }, z.map(L => o.default.createElement("option", { key: L, value: L }, Se(L)))))
+                                    o.default.createElement(IasOra, { clasa: ie + " text-xs", stil: { padding: "6px 8px" }, valoare: iasE, onAlege: L => iasPune({ endMin: L }) }))
                                 : o.default.createElement("span", {
                                     className: "text-xs flex-1", style: { color: "var(--muted-2)" }
                                 }, "ca programul de baz\u0103 \xB7 ", Se(J.startMin), "\u2013", Se(J.endMin))))
@@ -16144,25 +15873,12 @@ function e3({
                elevul să aibă toate ședințele efectuate, iar cine vrea totuși
                să-și țină câteva ore pentru zilele dinaintea examenului o
                pornește el, cu câte îi convin. */
-            o.default.createElement("div", {
-                className: "rounded-xl px-3.5 py-3 mb-3.5",
-                style: {
-                    background: J.rezervaActiva ? "var(--accent-soft)" : "var(--surface)",
-                    border: `1px solid ${J.rezervaActiva ? "var(--accent-line)" : "var(--line)"}`
-                }
+            o.default.createElement(IasComutator, {
+                pornit: !!J.rezervaActiva,
+                onSchimba: v => e({ rezervaActiva: v }),
+                titlu: "P\u0103streaz\u0103 \u0219edin\u021Be pentru examen",
+                text: "Oprită, planul programează toate orele elevului, ca până la examen să le aibă pe toate efectuate. Pornită, ultimele câteva rămân păstrate până îi eliberezi adeverința, ca să le facă în zilele dinaintea examenului. Pe fișa fiecărui elev poți alege altfel: fără păstrare, sau altă cifră. Oricum ar fi, după ultimele ședințe elevul așteaptă adeverința ca să-l poți programa din nou."
             },
-                o.default.createElement("label", { className: "flex items-center gap-3" },
-                    o.default.createElement("input", {
-                        type: "checkbox",
-                        checked: !!J.rezervaActiva,
-                        onChange: () => e({ rezervaActiva: !J.rezervaActiva }),
-                        className: "w-4 h-4 accent-amber-500 shrink-0"
-                    }),
-                    o.default.createElement("span", { className: "text-sm flex-1", style: { color: "var(--text)" } },
-                        "P\u0103streaz\u0103 \u0219edin\u021Be pentru examen")),
-                o.default.createElement("p", {
-                    className: "text-xs mt-1.5", style: { color: "var(--muted-2)" }
-                }, "Oprită, planul programează toate orele elevului, ca până la examen să le aibă pe toate efectuate. Pornită, ultimele câteva rămân păstrate până îi eliberezi adeverința, ca să le facă în zilele dinaintea examenului. Pe fișa fiecărui elev poți alege altfel: fără păstrare, sau altă cifră. Oricum ar fi, după ultimele ședințe elevul așteaptă adeverința ca să-l poți programa din nou."),
                 J.rezervaActiva ? o.default.createElement("div", { className: "mt-3" },
                     o.default.createElement(xe, {
                         label: "C\xE2te \u0219edin\u021Be p\u0103strezi"
@@ -16217,11 +15933,7 @@ function e3({
                                 value: iasPz.nume || "",
                                 onChange: (ev) => iasScrie({ nume: ev.target.value })
                             }),
-                            o.default.createElement("select", {
-                                className: ie + " text-xs", style: { padding: "6px 8px", width: 92 },
-                                value: Number(iasPz.startMin) || 0,
-                                onChange: (ev) => iasScrie({ startMin: Number(ev.target.value) })
-                            }, z.map(L => o.default.createElement("option", { key: L, value: L }, Se(L)))),
+                            o.default.createElement(IasOra, { clasa: ie + " text-xs", stil: { padding: "6px 8px", width: 92 }, valoare: Number(iasPz.startMin) || 0, onAlege: L => iasScrie({ startMin: L }) }),
                             o.default.createElement("select", {
                                 className: ie + " text-xs", style: { padding: "6px 8px", width: 86 },
                                 value: Number(iasPz.durata) || 30,
@@ -16349,27 +16061,14 @@ function e3({
                 onSchimba: e
             })) : ne === "programElevi" ? o.default.createElement(o.default.Fragment, null,
             /* Oprit din pornire: până nu-l pornești, aplicația e exact ca înainte. */
-            o.default.createElement("div", {
-                className: "rounded-xl px-3.5 py-3 mb-3.5",
-                style: {
-                    background: J.programElevi ? "var(--accent-soft)" : "var(--surface)",
-                    border: `1px solid ${J.programElevi ? "var(--accent-line)" : "var(--line)"}`
-                }
-            },
-                o.default.createElement("label", { className: "flex items-center gap-3" },
-                    o.default.createElement("input", {
-                        type: "checkbox",
-                        checked: !!J.programElevi,
-                        onChange: () => e({ programElevi: !J.programElevi }),
-                        className: "w-4 h-4 accent-amber-500 shrink-0"
-                    }),
-                    o.default.createElement("span", { className: "text-sm flex-1", style: { color: "var(--text)" } },
-                        "Elevii \xEE\u0219i trimit singuri programul")),
-                o.default.createElement("p", {
-                    className: "text-xs mt-1.5", style: { color: "var(--muted-2)" }
-                }, J.programElevi
+            o.default.createElement(IasComutator, {
+                pornit: !!J.programElevi,
+                onSchimba: v => e({ programElevi: v }),
+                titlu: "Elevii \xEE\u0219i trimit singuri programul",
+                text: J.programElevi
                     ? "Pornit: \xEEn fi\u0219a elevului, la Disponibilitate, apare c\u0103su\u021Ba \u201EProgramul trimis de elev\u201D. De acolo \xEEi ceri programul printr-un link, iar r\u0103spunsul lui st\u0103 deoparte p\xE2n\u0103 hot\u0103r\u0103\u0219ti tu s\u0103-l folose\u0219ti."
-                    : "Oprit: aplica\u021Bia r\u0103m\xE2ne exact ca p\xE2n\u0103 acum. Pornit, \xEE\u021Bi po\u021Bi ruga elevii s\u0103-\u021Bi trimit\u0103 programul printr-un link pe WhatsApp.")),
+                    : "Oprit: aplica\u021Bia r\u0103m\xE2ne exact ca p\xE2n\u0103 acum. Pornit, \xEE\u021Bi po\u021Bi ruga elevii s\u0103-\u021Bi trimit\u0103 programul printr-un link pe WhatsApp."
+            }),
             J.programElevi ? o.default.createElement(o.default.Fragment, null, o.default.createElement(xe, {
                 label: "Num\u0103rul t\u0103u de WhatsApp"
             }, o.default.createElement("input", {
@@ -16483,17 +16182,12 @@ function e3({
                 }
             }), o.default.createElement("p", {
                 className: "text-xs text-slate-400 mt-1.5"
-            }, "Cel mai exact e s\u0103 iei punctul chiar de la fa\u021Ba locului, o singur\u0103 dat\u0103. Merge \u0219i Plus Code-ul din Google Maps (de pild\u0103 8GPC5J5M+WV, sau doar 5J5M+WV cu ora\u0219ul dup\u0103 el). Linkurile scurte (maps.app.goo.gl) nu merg \u2014 deschide-l \xEEnt\xE2i \xEEn hart\u0103 \u0219i copiaz\u0103 adresa lung\u0103.")), o.default.createElement("div", {
-                className: "flex gap-2"
-            }, o.default.createElement("button", {
-                onClick: () => {
+            }, "Cel mai exact e s\u0103 iei punctul chiar de la fa\u021Ba locului, o singur\u0103 dat\u0103. Merge \u0219i Plus Code-ul din Google Maps (de pild\u0103 8GPC5J5M+WV, sau doar 5J5M+WV cu ora\u0219ul dup\u0103 el). Linkurile scurte (maps.app.goo.gl) nu merg \u2014 deschide-l \xEEnt\xE2i \xEEn hart\u0103 \u0219i copiaz\u0103 adresa lung\u0103.")), o.default.createElement(IasPereche, {
+                onRenunta: () => {
                     b(null), S("")
                 },
-                className: "flex-1 py-2 rounded-lg border border-slate-200 text-sm text-slate-600"
-            }, "Renun\u021B\u0103"), o.default.createElement("button", {
-                onClick: ge,
-                className: "flex-1 py-2 rounded-lg bg-slate-900 text-white text-sm"
-            }, "Salveaz\u0103"))) : o.default.createElement("button", {
+                onSalveaza: ge
+            })) : o.default.createElement("button", {
                 onClick: () => {
                     b({
                         name: ""
@@ -16556,7 +16250,7 @@ function e3({
                    dar dacă începi ziua dintr-un anume loc — o benzinărie, școala
                    — planul îți dă prima ședință cu un elev chemat acolo. Seara
                    te întorci oricum acasă, deci ultima rămâne către casă. */
-                o.default.createElement("div", { className: "mt-3.5" },
+                o.default.createElement("div", null,
                     o.default.createElement("span", {
                         className: "block text-xs font-medium text-slate-500 mb-1.5"
                     }, "Ziua \xEEncepe din"),
@@ -16603,19 +16297,7 @@ function e3({
                         borderColor: "var(--line)",
                         background: "var(--surface)"
                     }
-                }, o.default.createElement("span", {
-                    className: "flex items-center justify-center rounded-md shrink-0",
-                    style: {
-                        width: 18,
-                        height: 18,
-                        border: `1.5px solid ${j?"var(--accent)":"var(--line-2)"}`,
-                        background: j ? "var(--accent)" : "transparent",
-                        color: "#3a2100",
-                        fontSize: 12,
-                        fontWeight: 900,
-                        lineHeight: 1
-                    }
-                }, j ? "\u2713" : ""), o.default.createElement("span", {
+                }, o.default.createElement(IasBifa, { pusa: j }), o.default.createElement("span", {
                     className: "flex-1 min-w-0"
                 }, o.default.createElement("span", {
                     className: "block text-sm font-medium text-slate-800"
@@ -16683,18 +16365,16 @@ function e3({
             }, E), o.default.createElement("button", {
                 onClick: () => y(!0),
                 className: "w-full py-3 rounded-xl border border-red-200 text-red-500 text-sm font-medium"
-            }, "\u0218terge toate datele"))) : ne === "acces" ? o.default.createElement(o.default.Fragment, null, o.default.createElement("div", {
+            }, "\u0218terge toate datele"), n.deoparte && n.deoparte.length ? o.default.createElement("p", {
+                className: "text-xs text-slate-400 text-center"
+            }, `${iasCu(n.deoparte.length, "ședință", "ședințe")} din date nu ${n.deoparte.length === 1 ? "are" : "au"} ziua sau ora scrise bine și nu ${n.deoparte.length === 1 ? "poate" : "pot"} fi arătate. Sunt păstrate și intră în fiecare backup.`) : null)) : ne === "acces" ? o.default.createElement(o.default.Fragment, null, o.default.createElement("div", {
                 className: "rounded-xl border border-slate-200 bg-white px-3.5 py-3 mb-2.5"
             }, o.default.createElement("div", {
                 className: "text-sm text-slate-800"
             }, u && u.nume || "Cod de acces"), o.default.createElement("div", {
                 className: "font-mono-time text-xs text-slate-400 mt-0.5"
             }, u ? k0(u.cod) : "\u2014"), o.default.createElement("button", {
-                onClick: async () => {
-                    try {
-                        await navigator.clipboard.writeText(lr()), K(!0), setTimeout(() => K(!1), 2e3)
-                    } catch {}
-                },
+                onClick: () => iasCopiazaText(lr(), K),
                 className: "font-mono-time text-xs text-slate-400 mt-0.5 flex items-center gap-1.5"
             }, o.default.createElement(ti, {
                 size: 11
@@ -16771,8 +16451,8 @@ function e3({
                 className: "text-slate-300 shrink-0"
             }))
         },
-            iasQ = iasFaraSemne(iasCauta).trim(),
-            iasGasite = iasQ ? se.filter(H => iasFaraSemne(H.nume + " " + (IAS_CUVINTE_SETARI[H.id] || "") + " " + (H.rezumat || "")).includes(iasQ)) : [],
+            iasQ = pu(iasCauta).trim(),
+            iasGasite = iasQ ? se.filter(H => pu(H.nume + " " + (IAS_CUVINTE_SETARI[H.id] || "") + " " + (H.rezumat || "")).includes(iasQ)) : [],
             iasGrupe = iasGrupeSetari(se),
             iasDeschide = id => { let iasNou = iasGrup === id ? "" : id; iasSetariTinut.grup = iasNou, iasPuneGrup(iasNou) },
             iasPictograma = { zi: Kr, elevi: rr, drum: dn, aspect: Hi, date: fa, altele: ai };
@@ -16927,9 +16607,9 @@ var cu = (n, e) => {
     },
     Dn = n => String(n || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
     _w = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789",
-    fu = n => Array.from({
-        length: n
-    }, () => _w[Math.floor(Math.random() * _w.length)]).join("");
+    /* La întâmplare, cu generatorul sigur al telefonului: un cod făcut cu
+       Math.random se poate ghici din cele dinainte. */
+    fu = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => _w[x % _w.length]).join("");
 
 function a3(n) {
     let e = new Set((n || []).map(t => Dn(t.cod)));
@@ -16950,7 +16630,7 @@ var Lw = "ias:dispozitiv";
 function lr() {
     try {
         let n = window.localStorage.getItem(Lw);
-        return n || (n = "T" + Math.random().toString(36).slice(2, 6).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase(), window.localStorage.setItem(Lw, n)), n
+        return n || (n = "T" + fu(8), window.localStorage.setItem(Lw, n)), n
     } catch {
         return "T0000000"
     }
@@ -17070,11 +16750,7 @@ function s3({
     onTrimite: t
 }) {
     let [a, r] = (0, o.useState)(""), [i, s] = (0, o.useState)(!1);
-    async function l() {
-        try {
-            await navigator.clipboard.writeText(lr()), s(!0), setTimeout(() => s(!1), 2e3)
-        } catch {}
-    }
+    let l = () => iasCopiazaText(lr(), s);
     return o.default.createElement("div", {
         className: "flex-1 min-h-0 overflow-y-auto"
     }, o.default.createElement("div", {
@@ -17202,7 +16878,7 @@ A fost valabil p\xE2n\u0103 la: ${n.pana?qe(n.pana):"\u2014"}
 }
 var Ew = "ias:vazut",
     x0 = "ias:backup",
-    iS = n => `${n} ${n%100>=1&&n%100<=19?"":"de "}zile`,
+    iS = n => iasCu(n, "zi", "zile"),
     l3 = 14;
 
 function sS(n, e) {
@@ -17215,6 +16891,39 @@ function sS(n, e) {
     return 0
 }
 var u3 = [{
+    v: "v2.72.11.8",
+    titlu: "Dosar nou; pauzele mici se umplu trăgând",
+    puncte: [
+        "În calendar, trage o ședință într-o pauză prea mică pentru ea, între alte două: începe odată cu pauza, iar cele de după coboară exact cât trebuie ca să încapă toate. Cele făcute, pauzele tale, intervalele indisponibile și examenele rămân pe loc.",
+        "Pe Axă, pauza se nimerește oricum ai apuca ședința. Până acum, apucată de la mijloc, o urca pe cea dinaintea pauzei în loc să le coboare pe cele de după.",
+        "Dacă ziua e plină până seara, urcă cele dinaintea pauzei. Vezi ziua întreagă cât tragi, iar în program intră abia la „Salvează”.",
+        "Pe fișa elevului, la dosar, ai „Dosar nou”: pentru cine a refăcut școala. Pui numărul, grupa, ziua de la care începe și școlarizarea; ședințele, banii, examenele și adeverința pornesc de la zero. Numele, telefonul, domiciliul, disponibilitatea și notițele rămân.",
+        "Înainte de salvare vezi ce rămâne pe dosarul vechi și ce trece pe cel nou. Despărțirea se face după ziua de început, deci poți repara și o fișă pe care ai continuat peste dosarul vechi. Dacă ai greșit, din dosarul vechi apeși „Am greșit, unește-le la loc” — cât n-ai încasat nimic între timp.",
+        "Dosarul vechi nu se șterge: stă pe fișă, sub cel nou, cu ședințele, plățile și examenele lui. Banii rămân în lunile lor din Finanțe, ședințele în calendar și la salariu. Elevul apare o singură dată în listă și îl găsești și după numărul vechi.",
+        "Datoria de pe dosarul vechi se vede sus pe fișa nouă și pe cardul din Elevi, până apeși „Achită”. Plata intră pe dosarul vechi.",
+        "Dosarul e valabil un an de la absolvire. Pui „Data absolvirii” la Editează → Dosar (e pe fișa de școlarizare), iar aplicația îți spune până când mai e bun. Cât n-o pui, la categoria B o socotesc de la a 15-a ședință făcută și scrie că e socotită.",
+        "Cu două luni înainte să expire, elevul apare la Necesită atenție; la fel dacă a expirat sau dacă examenul practic e pus după expirare. În Elevi ai și filtrul „Dosar care expiră”."
+    ],
+    scurt: "Trage o ședință într-o pauză mică din calendar și cele de după se mută singure, ca să încapă toate. Elevul care reia școala are acum „Dosar nou” pe fișa lui."
+}, {
+    v: "v2.71.11.8",
+    titlu: "Mai rapidă și mai sigură cu datele tale",
+    puncte: [
+        "Aplicația se mișcă mai repede, mai ales când se adună mulți elevi: planul se generează aproape pe loc, iar filele, fișa elevului, formularul lui și filtrele se deschid de câteva ori mai iute. Mașina 3D nu se mai încarcă din nou de fiecare dată când revii pe Acasă și stă pe loc cât nu se vede.",
+        "Reparat: planul putea așeza o ședință peste un examen practic, când strângea ziua. Acum examenul rămâne liber.",
+        "Reparat: o ședință deja programată își ține durata ei și în fereastra de editare, chiar dacă ai schimbat-o între timp în Setări. Înainte, suprapunerea se verifica după durata nouă și putea scăpa.",
+        "Reparat: Raportul de elevi arată aceleași ședințe rămase ca fișa, și la elevii cu ședințe la bucată.",
+        "Reparat: steluța „gata de teoretic” apare și în capul fișei, și în raport, și când alegi elevul la o ședință.",
+        "Dacă datele de pe telefon nu se mai pot citi, aplicația nu mai pornește goală peste ele: te lasă să descarci o copie și să pui la loc un backup. Un elev sau o ședință scrise greșit într-un fișier nu mai opresc aplicația, iar dacă un ecran dă eroare, celelalte merg mai departe.",
+        "Aplicația deschisă în două locuri (icoana de pe ecran și un tab din browser): ce salvezi într-unul apare și în celălalt. Înainte, al doilea ștergea ce pusese primul.",
+        "Dacă telefonul nu mai are loc, mesajul spune asta și rămâne sus până reușește salvarea.",
+        "Cu semnal slab, aplicația pornește în câteva secunde cu ce are pe telefon, iar versiunea nouă vine în fundal. O pagină de eroare a site-ului nu îi mai ia locul.",
+        "Un link cu un cod de acces greșit nu mai blochează aplicația: rămâne codul tău.",
+        "„Când sunt ocupat” se vede pe rânduri, cum pleacă mesajul. Fereastra „Salvezi mutările?” are butonul întreg, iar pe calculator nu se mai întinde cât ecranul.",
+        "Mărunte: avertismentul pentru un interval indisponibil spune și motivul, iar când vin două mesaje scurte la rând, al doilea stă cât trebuie."
+    ],
+    scurt: null
+}, {
     v: "v2.70.10.8",
     titlu: "Filtre în Elevi, ziua se rearanjează trăgând",
     puncte: [
@@ -17982,7 +17691,7 @@ function c3({
     }, e && o.default.createElement("p", {
         className: "text-xs text-slate-400 mb-3"
     }, "Schimb\u0103rile de la versiunea ", e, " \xEEncoace."), iasProp && o.default.createElement("div", {
-        className: "flex mb-3 rounded-xl border border-slate-200 p-0.5",
+        className: "flex mb-3 rounded-xl border border-slate-200",
         role: "group",
         "aria-label": "Cum arată schimbările",
         "data-ias-noutati-fel": iasDetaliat ? "detaliat" : "scurt"
@@ -18117,11 +17826,7 @@ function v3({
         } : S))
     }
     async function h(b, M) {
-        try {
-            await navigator.clipboard.writeText(b), p(M), setTimeout(() => p(""), 2e3)
-        } catch {
-            i("Copierea nu a mers \xEEn acest browser.", "error")
-        }
+        await iasCopiazaText(b, da => p(da ? M : "")) || i("Copierea nu a mers \xEEn acest browser.", "error")
     }
     let y = b => `${p3}?cod=${b.cod}`,
         _ = b => `Bun\u0103, ${b.prenume||b.nume}!
@@ -18252,15 +17957,7 @@ Spor la treab\u0103!`;
         })
     }))), o.default.createElement("p", {
         className: "text-xs text-slate-400 -mt-2 mb-3"
-    }, "Las\u0103 data goal\u0103 pentru acces f\u0103r\u0103 termen. Codul \u0219i eticheta public\u0103 se genereaz\u0103 singure."), o.default.createElement("div", {
-        className: "flex gap-2"
-    }, o.default.createElement("button", {
-        onClick: () => l(null),
-        className: "flex-1 py-2.5 rounded-lg border border-slate-200 text-sm text-slate-600"
-    }, "Renun\u021B\u0103"), o.default.createElement("button", {
-        onClick: w,
-        className: "flex-1 py-2.5 rounded-lg bg-slate-900 text-white text-sm"
-    }, "Salveaz\u0103"))) : o.default.createElement("button", {
+    }, "Las\u0103 data goal\u0103 pentru acces f\u0103r\u0103 termen. Codul \u0219i eticheta public\u0103 se genereaz\u0103 singure."), o.default.createElement(IasPereche, { fel: "mediu", onRenunta: () => l(null), onSalveaza: w })) : o.default.createElement("button", {
         onClick: () => l(v()),
         className: "w-full py-3 mb-4 rounded-xl border border-dashed border-slate-300 text-slate-500 text-sm flex items-center justify-center gap-1.5"
     }, o.default.createElement(cn, {
@@ -18426,6 +18123,72 @@ Numele meu:
     }, "Cere licen\u021Ba complet\u0103"))))
 }
 
+/* Dacă un ecran dă o eroare, React scoate tot de pe pagină și rămâne alb, fără nicio
+   cale spre date. Plasa prinde eroarea și lasă la îndemână încercarea din nou și o
+   copie a datelor. Pusă în jurul filei, restul aplicației merge mai departe; pusă în
+   jurul întregii aplicații, își aduce singură culorile, că ale ei nu mai sunt. */
+class IasPlasa extends o.default.Component {
+    constructor(n) { super(n), this.state = { eroare: null } }
+    static getDerivedStateFromError(n) { return { eroare: n || new Error("necunoscută") } }
+    componentDidUpdate(n) { n.cheie !== this.props.cheie && this.state.eroare && this.setState({ eroare: null }) }
+    render() {
+        let x = this.state.eroare;
+        if (!x) return this.props.children;
+        let peTot = this.props.peTot,
+            noapte = peTot && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches,
+            c = !peTot ? { text: "var(--text)", slab: "var(--muted)", linie: "var(--line)", plin: "var(--accent)" } :
+                noapte ? { text: "#e6edf7", slab: "#9fb0c6", linie: "#2a3a52", plin: "#f5a524", fond: "#080d16" } : { text: "#0b1f33", slab: "#556a83", linie: "#c9d4e3", plin: "#f5a524", fond: "#e9eef6" },
+            buton = { display: "block", width: "100%", padding: "12px 16px", marginTop: 10, borderRadius: 12, fontSize: 14, fontWeight: 600 };
+        return o.default.createElement("div", {
+            "data-ias-plasa": peTot ? "tot" : "ecran",
+            style: peTot ? { position: "fixed", inset: 0, overflow: "auto", background: c.fond, fontFamily: "ui-sans-serif, system-ui, sans-serif" } : null
+        }, o.default.createElement("div", { style: { maxWidth: 420, margin: "0 auto", padding: peTot ? "18vh 24px 24px" : "56px 24px", textAlign: "center", color: c.text } },
+            o.default.createElement("div", { style: { fontSize: 18, fontWeight: 700 } }, "Ceva n-a mers pe ecranul acesta"),
+            o.default.createElement("p", { style: { fontSize: 14, margin: "8px 0 16px", color: c.slab } }, "Datele tale sunt la locul lor, pe telefon. Încearcă din nou. Dacă se repetă, descarcă o copie a datelor și spune-mi ce scrie jos."),
+            o.default.createElement("button", { onClick: () => this.setState({ eroare: null }), style: { ...buton, background: c.plin, color: "#3a2100", border: 0 } }, "Încearcă din nou"),
+            o.default.createElement("button", { onClick: () => iasDescarca(iasBrutDePeTelefon() || "", `backup-scoala-auto-${ri}-${Be()}.json`), style: { ...buton, background: "transparent", color: c.text, border: `1px solid ${c.linie}` } }, "Descarcă o copie a datelor"),
+            o.default.createElement("p", { style: { fontSize: 11, marginTop: 18, color: c.slab, wordBreak: "break-word" } }, `IAS ${ri} · ${String(x.message || x).slice(0, 240)}`)))
+    }
+}
+
+/* Ce e salvat pe telefon nu se mai poate citi. Nimic nu se șterge: întâi iei o copie,
+   apoi pui la loc un backup sau o iei de la zero. Textul stricat rămâne și pe telefon,
+   deoparte; dacă nu mai încape, copia descărcată îi ține locul. */
+function IasDateStricate({ brut, onGata }) {
+    let [luata, puneLuata] = (0, o.useState)(!1), [spune, puneSpune] = (0, o.useState)(""), [sigur, puneSigur] = (0, o.useState)(!1),
+        fisier = (0, o.useRef)(null),
+        deoparte = () => {
+            try { window.localStorage.setItem(IAS_DATE_STRICATE, brut) } catch (x) {
+                if (!luata) { puneSpune("Pe telefon nu mai e loc pentru copie. Descarc-o întâi."); return !1 }
+            }
+            return !0
+        },
+        citeste = I => {
+            let F = I.target.files && I.target.files[0];
+            I.target.value = "";
+            if (!F) return;
+            let V = new FileReader;
+            V.onerror = () => puneSpune("Nu am putut citi fișierul.");
+            V.onload = () => {
+                let x = null;
+                try { x = iasCitesteFisier(String(V.result || "")).backup } catch (z) {}
+                if (!x) { puneSpune("Acesta nu pare a fi un backup al aplicației."); return }
+                deoparte() && onGata(x)
+            };
+            V.readAsText(F)
+        },
+        buton = "w-full py-3 rounded-xl text-sm font-medium",
+        chenar = { border: "1px solid var(--line)", color: "var(--text)" };
+    return o.default.createElement("div", { "data-ias-date-stricate": "", className: "px-6 max-w-sm w-full space-y-2.5", style: { margin: "0 auto", paddingTop: "14vh" } },
+        o.default.createElement("h1", { className: "text-lg font-semibold", style: { color: "var(--text)" } }, "Datele salvate nu se pot citi"),
+        o.default.createElement("p", { className: "text-sm", style: { color: "var(--muted)" } }, "Ce e scris pe telefon s-a stricat, așa că n-am atins nimic. Descarcă întâi o copie, apoi pune la loc ultimul tău backup."),
+        o.default.createElement("button", { onClick: () => { iasDescarca(brut, `ias-date-stricate-${Be()}.txt`, "text/plain"), puneLuata(!0), puneSpune("") }, className: buton, style: { background: "var(--accent)", color: "#3a2100" } }, "Descarcă o copie"),
+        o.default.createElement("input", { ref: fisier, type: "file", accept: ".json,application/json", onChange: citeste, className: "hidden" }),
+        o.default.createElement("button", { onClick: () => fisier.current && fisier.current.click(), className: buton, style: chenar }, "Pune la loc un backup"),
+        o.default.createElement("button", { onClick: () => sigur ? deoparte() && onGata(null) : puneSigur(!0), className: buton, style: { ...chenar, color: "var(--bad)" } }, sigur ? "Apasă din nou ca să pornești fără date" : "Începe de la zero"),
+        spune ? o.default.createElement("p", { className: "text-xs text-center", style: { color: "var(--bad)" } }, spune) : null)
+}
+
 function y3() {
     let [n, e] = (0, o.useState)({
         students: [],
@@ -18445,12 +18208,40 @@ function y3() {
         if (PA()) return;
         i(I)
     }
-    let Y = (0, o.useCallback)((I, F) => {
-        l({
-            msg: I,
-            type: F
-        }), setTimeout(() => l(null), 2600)
-    }, []);
+    let iasCeasMesaj = (0, o.useRef)(0),
+        Y = (0, o.useCallback)((I, F) => {
+            /* ceasul celui dinainte se oprește: altfel, al doilea mesaj dispărea odată cu primul */
+            clearTimeout(iasCeasMesaj.current);
+            l({
+                msg: I,
+                type: F
+            }), iasCeasMesaj.current = setTimeout(() => l(null), 2600)
+        }, []);
+    /* Datele de acum, la zi și între două desenări: două salvări pornite din aceeași
+       atingere se adună, nu se calcă. iasScris e textul pe care fereastra asta l-a
+       citit sau l-a pus ultima oară pe telefon. */
+    let iasAcum = (0, o.useRef)(n),
+        iasScris = (0, o.useRef)(null),
+        [iasStricate, iasPuneStricate] = (0, o.useState)(null),
+        iasOprit = (0, o.useRef)(!1),
+        /* de ce n-a mers ultima salvare; gol cât timp totul e pe telefon */
+        [iasNescris, iasPuneNescris] = (0, o.useState)(""),
+        iasNescrisAcum = (0, o.useRef)(""),
+        iasPune = (0, o.useCallback)(I => {
+            let F = typeof I == "function" ? I(iasAcum.current) : I;
+            iasAcum.current = F, e(F);
+            return F
+        }, []),
+        /* Aplicația deschisă în două ferestre (icoana de pe ecran și un tab din
+           browser): cine salva al doilea ștergea tot ce pusese primul. Dacă altă
+           fereastră a scris între timp, luăm întâi ce a pus ea. */
+        iasLaZi = (0, o.useCallback)(() => {
+            if (iasNescrisAcum.current) return;
+            let F = iasBrutDePeTelefon();
+            if (!F || F === iasScris.current) return;
+            let V = iasCitesteDatele();
+            V.stare === "bune" && (iasScris.current = V.brut, iasPune(V.date))
+        }, [iasPune]);
     /* Al doilea mesaj (cel de dinainte), dacă telefonul a repornit aplicația
        cât erai în WhatsApp: îl găsești deschis când revii. */
     let iasUrmatorVazut = (0, o.useRef)(!1);
@@ -18478,7 +18269,7 @@ function y3() {
             if (iasM) { iasGata({ ok: !1, motiv: iasM }); return }
             let iasLa = Yn();
             ce(F => iasMutariAplica(F, iasData, iasSch, iasLa, iasNota), iasOk => {
-                iasOk || e(F => iasMutariDesface(F, iasData, iasSch, iasLa));
+                iasOk || iasPune(F => iasMutariDesface(F, iasData, iasSch, iasLa));
                 iasGata({ ok: iasOk, motiv: iasOk ? "" : "Salvarea a e\u0219uat pe telefon. Nu s-a schimbat nimic." })
             })
         },
@@ -18501,6 +18292,7 @@ function y3() {
         /* Pașii elevului nou și schimbarea școlarizării de pe fișă. */
         [iasVraj, iasPuneVraj] = (0, o.useState)(!1),
         [iasScolId, iasPuneScolId] = (0, o.useState)(null),
+        [iasDosarId, iasPuneDosarId] = (0, o.useState)(null),
         iasProgramPornit = !!(n.settings || {}).programElevi;
     (0, o.useEffect)(() => {
         let iasCiteste = () => {
@@ -18543,17 +18335,20 @@ function y3() {
         };
         return document.addEventListener("focusin", I), () => document.removeEventListener("focusin", I)
     }, []), (0, o.useEffect)(() => {
-        let I = !0;
-        return (async () => {
-            let F = null;
-            try {
-                let V = await window.storage.get("app-data", !1);
-                V && V.value && (F = JSON.parse(V.value))
-            } catch {}
-            I && (F && e(Uw(F)), a(!1))
-        })(), () => {
-            I = !1
-        }
+        let I = iasCitesteDatele();
+        I.stare === "stricate" ? (iasOprit.current = !0, iasPuneStricate(I)) : I.date && (iasScris.current = I.brut, iasPune(I.date));
+        a(!1)
+    }, []), (0, o.useEffect)(() => {
+        if (t || iasStricate) return;
+        let I = F => { (!F || F.type !== "storage" || F.key === IAS_DATE) && document.visibilityState !== "hidden" && iasLaZi() };
+        window.addEventListener("storage", I), document.addEventListener("visibilitychange", I), window.addEventListener("pageshow", I);
+        return () => { window.removeEventListener("storage", I), document.removeEventListener("visibilitychange", I), window.removeEventListener("pageshow", I) }
+    }, [t, iasStricate, iasLaZi]), (0, o.useEffect)(() => {
+        /* Instalată pe telefon, aplicația cere ca datele ei să nu fie șterse când
+           telefonul rămâne fără loc. În browser nu cere: Firefox ar întreba. */
+        try {
+            (navigator.standalone || window.matchMedia("(display-mode: standalone)").matches) && navigator.storage && navigator.storage.persist && navigator.storage.persist().catch(() => {})
+        } catch (x) {}
     }, []), (0, o.useEffect)(() => {
         let I = !0;
         return (async () => {
@@ -18563,6 +18358,19 @@ function y3() {
                 let te = new URLSearchParams(window.location.search).get("cod");
                 te && (V = te, window.history.replaceState({}, "", window.location.pathname))
             } catch {}
+            /* Codul venit printr-un link îl înlocuiește pe cel bun de pe telefon doar
+               dacă e bun și el. Altfel, un link greșit bloca aplicația până îți
+               scriai din nou codul. */
+            if (V && F && F.cod && Dn(V) !== Dn(F.cod) && !Cw(F).blocat) {
+                let ue = null;
+                I && b(F);
+                try { ue = { ...await c0(V), cod: Dn(V) } } catch {}
+                if (ue && ue.stare === "ok") {
+                    gf(ue), I && b(ue);
+                    return
+                }
+                I && Y(ue ? "Codul din link nu e valabil. Ai rămas pe al tău." : "Codul din link n-a putut fi verificat. Ai rămas pe al tău.", "error"), V = null
+            }
             let ee = V || F && F.cod;
             if (!ee) {
                 I && b(null);
@@ -18681,24 +18489,18 @@ function y3() {
             iasDupa && iasDupa(!1);
             return
         }
-        e(F => {
-            let V = typeof I == "function" ? I(F) : I;
-            try {
-                Promise.resolve(window.storage.set("app-data", JSON.stringify({
-                    ...V,
-                    schemaVersion: f0,
-                    appVersion: ri
-                }), !1)).then(ee => {
-                    ee || Y("Salvarea a e\u0219uat. Verific\u0103 conexiunea.", "error");
-                    iasDupa && iasDupa(!!ee)
-                }).catch(() => { Y("Salvarea a e\u0219uat. Verific\u0103 conexiunea.", "error"), iasDupa && iasDupa(!1) })
-            } catch {
-                Y("Salvarea a e\u0219uat. Verific\u0103 conexiunea.", "error");
-                iasDupa && iasDupa(!1)
-            }
-            return V
+        if (iasOprit.current) { iasDupa && iasDupa(!1); return }
+        iasLaZi();
+        let F = iasPune(I), V = "";
+        try { iasScris.current = iasScrieDatele(F) } catch (x) { V = iasDeCeNuSalveaza(x) }
+        iasNescrisAcum.current = V, iasPuneNescris(V);
+        /* După mesajul celui care a cerut salvarea („Ședință programată.”): dacă
+           n-a mers, asta trebuie să rămână pe ecran. */
+        Promise.resolve().then(() => {
+            V && Y(`Nu s-a salvat: ${V}.`, "error");
+            iasDupa && iasDupa(!V)
         })
-    }, [Y]);
+    }, [Y, iasLaZi, iasPune]);
 
     function ze(I) {
         Y(`${I.charAt(0).toUpperCase()}${I.slice(1)} vine cu licen\u021Ba complet\u0103.`, "error")
@@ -18764,6 +18566,25 @@ function y3() {
         iasPuneScolId(null);
         let iasNr = iasAcum.rt.schimbate;
         Y(iasNr ? `Școlarizarea e pusă. ${iasNr === 1 ? "O ședință de-a lui și-a" : iasNr + " " + iasDe(iasNr) + "ședințe de-ale lui și-au"} schimbat felul (inclusă / suplimentară) după noul număr.` : "Școlarizarea e pusă.")
+    }
+
+    /* Dosarul nou: cel vechi se închide, fișa o ia de la zero. */
+    function iasSalveazaDosarNou(I, F) {
+        let V = n.students.find(x => x.id === I), iasMax = Ct.maxElevi || 0;
+        if (V && V.withdrawn && iasMax && n.students.filter(x => !x.withdrawn).length >= iasMax) {
+            Y(`Licența ta cuprinde ${iasCu(iasMax, "elev", "elevi")}. Pentru mai mulți, scrie-mi.`, "error");
+            return
+        }
+        ce(te => iasIncepeDosarNou(te, I, F));
+        iasPuneDosarId(null);
+        B.current || Y("Dosarul nou a început. Cel vechi rămâne pe fișă.")
+    }
+
+    function iasUnesteDosarulApp(I) {
+        let V = n.students.find(x => x.id === I);
+        if (!V || !iasSePoateUni(n, V)) return;
+        ce(te => iasUnesteDosarul(te, I)), m(V.dosarDe);
+        B.current || Y("Dosarele sunt din nou unul singur.")
     }
 
     /* O taxă sau un plan nou, adăugat din pașii elevului nou sau de pe fișă. */
@@ -18846,7 +18667,7 @@ function y3() {
             iasDeRetipat = null;
         F === "edit" ? (ce(te => ({
             ...te,
-            students: te.students.map(ue => {
+            students: iasNumePeDosare(te.students, { ...V, ...I, id: V.id }).map(ue => {
                 if (ue.id !== V.id) return ue;
                 let De = {
                     ...ue,
@@ -18920,8 +18741,9 @@ function y3() {
     function he(I) {
         ce(F => ({
             ...F,
-            students: F.students.filter(V => V.id !== I),
-            sessions: F.sessions.filter(V => V.studentId !== I)
+            /* cu el pleacă și dosarele lui vechi: altfel ar rămâne fără fișă de unde să le deschizi */
+            students: F.students.filter(V => V.id !== I && !(V.dosarInchis && V.dosarDe === I)),
+            sessions: F.sessions.filter(V => V.studentId !== I && !iasDosareVechi(F.students, I).some(x => x.id === V.studentId))
         })), Y("Elev \u0219ters."), p({
             open: !1,
             mode: "create",
@@ -19104,7 +18926,7 @@ function y3() {
     function U(I, F, V, iasPunctFisa) {
         let ee = null,
             te = null,
-            iasLinkNou = "", iasElevDe = id => n.students.find(x => x.id === id);
+            iasLinkNou, iasElevDe = id => n.students.find(x => x.id === id);
         /* Locația domiciliului, pusă din ședință și pe fișa elevului: aceeași
            salvare o scrie în amândouă locurile. */
         if (iasPunctFisa) {
@@ -19129,15 +18951,10 @@ function y3() {
                         action: Te
                     }]
                 } : Ae)
-            })), Y("\u0218edin\u021B\u0103 actualizat\u0103."), I.status === "cancelled" && V.status !== "cancelled" ? ee = "cancelled" : ue && I.status !== "cancelled" ? (ee = "rescheduled", te = {
+            })), Y("\u0218edin\u021B\u0103 actualizat\u0103."), I.status === "cancelled" && V.status !== "cancelled" ? ee = "cancelled" : (ue || De) && I.status !== "cancelled" && (ee = ue ? "rescheduled" : "location", te = {
                 /* Ținem minte și locul vechi, nu doar ora. Înainte se pierdea:
                    când se schimbau amândouă, mesajul vorbea doar de oră, iar
                    elevul venea la ora nouă, dar la locul vechi. */
-                date: V.date,
-                startMin: V.startMin,
-                location: V.location || "",
-                locLink: iasEDomiciliu(V.location) ? iasLinkVechi : ""
-            }) : De && I.status !== "cancelled" && (ee = "location", te = {
                 date: V.date,
                 startMin: V.startMin,
                 location: V.location || "",
@@ -19366,15 +19183,8 @@ function y3() {
     }
 
     function ut(I) {
-        let F = XA(I, n.sessions, n.settings),
-            V = new Blob([F], {
-                type: "application/json"
-            }),
-            ee = URL.createObjectURL(V),
-            te = document.createElement("a");
-        te.href = ee;
         let ue = yu(I.name || "elev").toLowerCase() || "elev";
-        te.download = `elev-${ue}-${Be()}.json`, document.body.appendChild(te), te.click(), document.body.removeChild(te), URL.revokeObjectURL(ee), Y("Fi\u0219a elevului a fost desc\u0103rcat\u0103.")
+        iasDescarca(XA(I, n.sessions, n.settings), `elev-${ue}-${Be()}.json`), Y("Fi\u0219a elevului a fost desc\u0103rcat\u0103.")
     }
 
     function qt(I) {
@@ -19397,12 +19207,7 @@ function y3() {
     }
 
     function wo() {
-        let I = new Blob([ma()], {
-                type: "application/json"
-            }),
-            F = URL.createObjectURL(I),
-            V = document.createElement("a");
-        V.href = F, V.download = `backup-scoala-auto-${ri}-${Be()}.json`, document.body.appendChild(V), V.click(), document.body.removeChild(V), URL.revokeObjectURL(F), J(), Y("Backup desc\u0103rcat.")
+        iasDescarca(ma(), `backup-scoala-auto-${ri}-${Be()}.json`), J(), Y("Backup desc\u0103rcat.")
     }
     async function Su() {
         let I = ek(n, {
@@ -19414,51 +19219,21 @@ function y3() {
             Y("N-ai nicio \u0219edin\u021B\u0103 viitoare de trimis.", "error");
             return
         }
-        let F = `ias-sedinte-${Be()}.ics`;
-        for (let ue of ["text/calendar", "text/plain"]) try {
-            let De = new File([I.text], F, {
-                type: ue
-            });
-            if (navigator.canShare && navigator.canShare({
-                    files: [De]
-                })) {
-                await navigator.share({
-                    files: [De],
-                    title: "\u0218edin\u021Be IAS"
-                }), Y(`${iasCu(I.cate, "ședință trimisă", "ședințe trimise")} în calendar.`);
-                return
-            }
-        } catch (De) {
-            if (De && De.name === "AbortError") return
+        let F = `ias-sedinte-${Be()}.ics`,
+            V = await iasTrimiteFisier(I.text, F, "text/calendar", { title: "\u0218edin\u021Be IAS" });
+        if (V === "renuntat") return;
+        if (V === "da") {
+            Y(`${iasCu(I.cate, "ședință trimisă", "ședințe trimise")} în calendar.`);
+            return
         }
-        let V = new Blob([I.text], {
-                type: "text/calendar"
-            }),
-            ee = URL.createObjectURL(V),
-            te = document.createElement("a");
-        te.href = ee, te.download = F, document.body.appendChild(te), te.click(), document.body.removeChild(te), URL.revokeObjectURL(ee), Y(`${iasCu(I.cate, "ședință descărcată", "ședințe descărcate")}. Deschide fișierul ca să intre în calendar.`)
+        iasDescarca(I.text, F, "text/calendar"), Y(`${iasCu(I.cate, "ședință descărcată", "ședințe descărcate")}. Deschide fișierul ca să intre în calendar.`)
     }
     async function So() {
-        let I = ma(),
-            F = `backup-ias-${Be()}.json`;
-        for (let V of ["application/json", "text/plain"]) try {
-            let ee = new File([I], F, {
-                type: V
-            });
-            if (navigator.canShare && navigator.canShare({
-                    files: [ee]
-                })) {
-                await navigator.share({
-                    files: [ee],
-                    title: "Backup IAS",
-                    text: `Backup IAS din ${qe(Be())}`
-                }), J();
-                return
-            }
-        } catch (ee) {
-            if (ee && ee.name === "AbortError") return
-        }
-        Y("Telefonul nu accept\u0103 ata\u0219area fi\u0219ierului. L-am desc\u0103rcat.", "error"), wo()
+        let I = await iasTrimiteFisier(ma(), `backup-ias-${Be()}.json`, "application/json", {
+            title: "Backup IAS",
+            text: `Backup IAS din ${qe(Be())}`
+        });
+        I === "da" ? J() : I === "nu" && (Y("Telefonul nu accept\u0103 ata\u0219area fi\u0219ierului. L-am desc\u0103rcat.", "error"), wo())
     }
 
     function Mo() {
@@ -19481,6 +19256,91 @@ function y3() {
         let I = typeof document < "u" && document.querySelector('meta[name="theme-color"]');
         I && I.setAttribute("content", P === "dark" ? "#080d16" : "#e9eef6")
     }, [P]);
+    /* Ecranul filei alese. Se desenează din nou doar când se schimbă ce arată el —
+       datele, fila, licența, tema sau minutul —, nu și de fiecare dată când apare un
+       mesaj sau se deschide o fereastră peste el. La câteva sute de elevi, redesenarea
+       aceea degeaba se simțea la fiecare atingere. Funcțiile date mai jos citesc
+       numai lucruri aflate în lista de la final. */
+    let iasMinut = Math.floor(Date.now() / 6e4),
+        iasEcran = (0, o.useMemo)(() => o.default.createElement(IasPlasa, { cheie: r }, r === "dashboard" && o.default.createElement(zk, {
+        data: n,
+        onOpenSession: (I, F) => d({
+            open: !0,
+            mode: I,
+            initial: F
+        }),
+        onAddStudent: re,
+        onOpenScolarizare: I => { m(I), iasPuneScolId(I) },
+        onAddSession: () => d({
+            open: !0,
+            mode: "create",
+            initial: null
+        }),
+        onGoToPlanner: () => i("planner"),
+        onOpenStudent: I => m(I),
+        /* Din anunțul de „gata de sală" sari drept la secțiunea Examene a
+           elevului, unde îi pui data — nu te mai plimbi prin fișă. */
+        onOpenExamene: I => { m(I), iasCereExamene(!0) },
+        onGoToCalendar: () => i("calendar"),
+        onGoToSettings: () => i("settings")
+    }), r === "calendar" && o.default.createElement(Hk, {
+        data: n,
+        onUpdateSettings: hn,
+        onRecordExam: we,
+        onMutari: iasMutariDeschide,
+        onOpenSession: (I, F) => d({
+            open: !0,
+            mode: I,
+            initial: F
+        })
+    }), r === "students" && o.default.createElement(Vk, {
+        data: n,
+        onOpenStudent: I => m(I),
+        onAddStudent: re,
+        onOpenReport: () => cu(Ct, "raport") ? y(!0) : ze("raportul de elevi")
+    }), r === "planner" && (cu(Ct, "plan") ? o.default.createElement(jk, {
+        data: n,
+        onUpdateStudentLimit: H,
+        onApplyPlan: ae,
+        onStergePropuneri: Ee
+    }) : o.default.createElement(Iw, {
+        titlu: "Plan",
+        cod: _ && _.cod,
+        tipNume: Ct.tipNume,
+        descriere: "Planificatorul \xEE\u021Bi umple s\u0103pt\u0103m\xE2nile singur: \xEEi ia \xEEnt\xE2i pe elevii cu examenul aproape, respect\u0103 orele \u0219i zilele \xEEn care poate veni fiecare \u0219i \xEE\u021Bi spune \xEEn c\xE2te zile termini."
+    })), r === "finance" && (cu(Ct, "finante") ? o.default.createElement(Yk, {
+        data: n,
+        onUpdateSettings: hn,
+        onUpdateRateTypes: tt,
+        onUpdateEmployerSettings: ke,
+        onUpdateWorkingDaysOverride: Lt,
+        onEditPayment: Q,
+        onUpdateVarsaminte: st
+    }) : o.default.createElement(Iw, {
+        titlu: "Finan\u021Be",
+        cod: _ && _.cod,
+        tipNume: Ct.tipNume,
+        descriere: "C\xE2t ai de \xEEncasat de la fiecare elev, ce ai \xEEncasat luna asta \u0219i c\xE2t \u021Bi se cuvine de la \u0219coal\u0103, cu tarife \u0219i praguri stabilite de tine."
+    })), r === "settings" && o.default.createElement(e3, {
+        data: n,
+        onUpdateSettings: hn,
+        onUpdateLocations: Ie,
+        onExport: wo,
+        onImport: Mu,
+        onImportStudent: qt,
+        onResetAll: Mo,
+        skin: P,
+        licenta: _,
+        stLic: Ct,
+        licOcupat: M,
+        onVerificaLicenta: ye,
+        onSchimbaCod: Ne,
+        onDespre: () => C("intro"),
+        onNoutati: () => de(),
+        onLicente: () => G(!0),
+        onTrimiteBackup: So,
+        onTrimiteCalendar: Su
+    })), [r, n, _, M, P, iasMinut]);
     let Z = [{
         id: "dashboard",
         label: "Acas\u0103",
@@ -19529,6 +19389,10 @@ function y3() {
           user-select: none;
           touch-action: pan-y;
         }
+        /* Fereastra mutărilor: pe telefon stă jos; pe un ecran lat, în mijloc,
+           nu întinsă cât el. */
+        [data-ias-mutari] > .relative { max-width: 28rem; }
+        @media (min-width: 640px) { [data-ias-mutari] { align-items: center; } }
         /* Cât tragi o ședință: mâna care ține, nicio selecție de text. */
         .ias-trage-activ, .ias-trage-activ * {
           cursor: grabbing !important;
@@ -20205,7 +20069,11 @@ function y3() {
         className: "min-h-screen flex items-center justify-center"
     }, o.default.createElement("div", {
         className: "text-slate-400 text-sm"
-    }, "Se \xEEncarc\u0103\u2026")) : Ct.ecranCod ? o.default.createElement(s3, {
+    }, "Se \xEEncarc\u0103\u2026")) : iasStricate ? o.default.createElement(IasDateStricate, {
+        brut: iasStricate.brut,
+        /* backupul ales sau, fără el, aplicația goală */
+        onGata: I => { iasOprit.current = !1, iasPuneStricate(null), I ? Mu(I) : ce(F => F) }
+    }) : Ct.ecranCod ? o.default.createElement(s3, {
         eroare: k,
         ocupat: M,
         onTrimite: ge
@@ -20214,7 +20082,7 @@ function y3() {
         cod: _.cod,
         ocupat: M,
         onVerifica: ye
-    }), (A < 0 || A >= l3) && n.students.length > 0 && o.default.createElement("div", {
+    }), (iasNescris || (A < 0 || A >= l3) && n.students.length > 0) && o.default.createElement("div", {
         className: "shrink-0 px-4 py-2 flex items-center gap-2",
         style: {
             background: "var(--accent-soft)",
@@ -20225,91 +20093,13 @@ function y3() {
         style: {
             color: "var(--accent-ink)"
         }
-    }, A < 0 ? "Nu \u021Bi-ai salvat niciodat\u0103 datele." : `N-ai mai salvat datele de ${iS(A)}.`), o.default.createElement("button", {
+    }, iasNescris ? `Nu s-a salvat: ${iasNescris}. Ia un backup acum, altfel ce ai schimbat se pierde când închizi aplicația.` : A < 0 ? "Nu \u021Bi-ai salvat niciodat\u0103 datele." : `N-ai mai salvat datele de ${iS(A)}.`), o.default.createElement("button", {
         onClick: So,
         className: "shrink-0 px-3 py-1.5 rounded-lg text-white text-xs font-medium",
         style: {
             background: "var(--invert)"
         }
-    }, "Salveaz\u0103 acum")), r === "dashboard" && o.default.createElement(zk, {
-        data: n,
-        onOpenSession: (I, F) => d({
-            open: !0,
-            mode: I,
-            initial: F
-        }),
-        onAddStudent: re,
-        onOpenScolarizare: I => { m(I), iasPuneScolId(I) },
-        onAddSession: () => d({
-            open: !0,
-            mode: "create",
-            initial: null
-        }),
-        onGoToPlanner: () => i("planner"),
-        onOpenStudent: I => m(I),
-        /* Din anunțul de „gata de sală" sari drept la secțiunea Examene a
-           elevului, unde îi pui data — nu te mai plimbi prin fișă. */
-        onOpenExamene: I => { m(I), iasCereExamene(!0) },
-        onGoToCalendar: () => i("calendar"),
-        onGoToSettings: () => i("settings")
-    }), r === "calendar" && o.default.createElement(Hk, {
-        data: n,
-        onUpdateSettings: hn,
-        onRecordExam: we,
-        onMutari: iasMutariDeschide,
-        onOpenSession: (I, F) => d({
-            open: !0,
-            mode: I,
-            initial: F
-        })
-    }), r === "students" && o.default.createElement(Vk, {
-        data: n,
-        onOpenStudent: I => m(I),
-        onAddStudent: re,
-        onOpenReport: () => cu(Ct, "raport") ? y(!0) : ze("raportul de elevi")
-    }), r === "planner" && (cu(Ct, "plan") ? o.default.createElement(jk, {
-        data: n,
-        onUpdateStudentLimit: H,
-        onApplyPlan: ae,
-        onStergePropuneri: Ee
-    }) : o.default.createElement(Iw, {
-        titlu: "Plan",
-        cod: _ && _.cod,
-        tipNume: Ct.tipNume,
-        descriere: "Planificatorul \xEE\u021Bi umple s\u0103pt\u0103m\xE2nile singur: \xEEi ia \xEEnt\xE2i pe elevii cu examenul aproape, respect\u0103 orele \u0219i zilele \xEEn care poate veni fiecare \u0219i \xEE\u021Bi spune \xEEn c\xE2te zile termini."
-    })), r === "finance" && (cu(Ct, "finante") ? o.default.createElement(Yk, {
-        data: n,
-        onUpdateSettings: hn,
-        onUpdateRateTypes: tt,
-        onUpdateEmployerSettings: ke,
-        onUpdateWorkingDaysOverride: Lt,
-        onEditPayment: Q,
-        onUpdateVarsaminte: st
-    }) : o.default.createElement(Iw, {
-        titlu: "Finan\u021Be",
-        cod: _ && _.cod,
-        tipNume: Ct.tipNume,
-        descriere: "C\xE2t ai de \xEEncasat de la fiecare elev, ce ai \xEEncasat luna asta \u0219i c\xE2t \u021Bi se cuvine de la \u0219coal\u0103, cu tarife \u0219i praguri stabilite de tine."
-    })), r === "settings" && o.default.createElement(e3, {
-        data: n,
-        onUpdateSettings: hn,
-        onUpdateLocations: Ie,
-        onExport: wo,
-        onImport: Mu,
-        onImportStudent: qt,
-        onResetAll: Mo,
-        skin: P,
-        licenta: _,
-        stLic: Ct,
-        licOcupat: M,
-        onVerificaLicenta: ye,
-        onSchimbaCod: Ne,
-        onDespre: () => C("intro"),
-        onNoutati: () => de(),
-        onLicente: () => G(!0),
-        onTrimiteBackup: So,
-        onTrimiteCalendar: Su
-    })), !Ct.ecranCod && o.default.createElement("nav", {
+    }, "Salveaz\u0103 acum")), iasEcran), !Ct.ecranCod && !iasStricate && o.default.createElement("nav", {
         className: "fixed bottom-0 left-0 right-0 bg-white border-t border-slate-100 flex px-2 pt-1.5",
         style: {
             zIndex: Wt.nav,
@@ -20389,7 +20179,7 @@ function y3() {
         onElibereazaAdeverinta: Pe,
         onBunVenitTrimis: Re,
         /* Limba aleasă din capul fișei: elevul și ședințele lui viitoare. */
-        onLimba: (iasId, iasL) => {
+        onLimba: Vi && Vi.dosarInchis ? null : (iasId, iasL) => {
             ce(te => ({
                 ...te,
                 students: te.students.map(x => x.id === iasId ? iasCuLimba(x, iasL) : x),
@@ -20397,8 +20187,13 @@ function y3() {
             })), Y(iasMesajLimbaNoua(n.settings, iasL))
         },
         onAdaugaLimba: iasAdaugaLimbaApp,
-        onCompleteaza: I => iasPuneScolId(I),
-        poateTransfera: cu(Ct, "transfer")
+        /* dosarul vechi se citește; de schimbat, se schimbă doar cel de acum */
+        onCompleteaza: Vi && Vi.dosarInchis ? null : I => iasPuneScolId(I),
+        elevi: n.students,
+        onDosarNou: I => iasPuneDosarId(I),
+        onDeschideElev: I => m(I),
+        onUnesteDosar: iasUnesteDosarulApp,
+        poateTransfera: cu(Ct, "transfer") && !(Vi && Vi.dosarInchis)
     }), o.default.createElement(Dk, {
         open: !!w,
         payment: w ? w.payment : null,
@@ -20458,6 +20253,13 @@ function y3() {
         setari: n.settings,
         onClose: () => iasPuneScolId(null),
         onSalveaza: I => iasSalveazaScolarizare(iasScolId, I),
+        onAdaugaTaxa: iasAdaugaTaxaApp
+    }) : null, iasDosarId && n.students.find(x => x.id === iasDosarId) ? o.default.createElement(IasDosarNou, {
+        key: "dosar-" + iasDosarId,
+        elev: n.students.find(x => x.id === iasDosarId),
+        stare: n,
+        onClose: () => iasPuneDosarId(null),
+        onSalveaza: I => iasSalveazaDosarNou(iasDosarId, I),
         onAdaugaTaxa: iasAdaugaTaxaApp
     }) : null, o.default.createElement(Gk, {
         open: h && cu(Ct, "raport"),
@@ -20520,7 +20322,7 @@ function y3() {
     }) : null, iasProgramPornit ? o.default.createElement(IasProgramPrimit, {
         /* Așteaptă să se încarce datele și să se închidă ce e deschis — fișa
            elevului mai ales: altfel, la salvarea ei, programul primit s-ar pierde. */
-        raspuns: !t && !f.open && !Ct.ecranCod && N !== "intro" && N !== "noutati" ? iasProgramVenit : null,
+        raspuns: !t && !iasStricate && !f.open && !Ct.ecranCod && N !== "intro" && N !== "noutati" ? iasProgramVenit : null,
         elevi: n.students,
         onClose: () => iasPuneProgramVenit(null),
         onPastreaza: (iasEl, iasNou, iasFoloseste) => {
@@ -20538,49 +20340,7 @@ function y3() {
     }))
 }
 var oS = y3;
-if (typeof window < "u" && !window.storage) {
-    let n = e => `ias:${e}`;
-    window.storage = {
-        async get(e) {
-            let t = window.localStorage.getItem(n(e));
-            if (t === null) throw new Error("not found");
-            return {
-                key: e,
-                value: t,
-                shared: !1
-            }
-        },
-        async set(e, t) {
-            return window.localStorage.setItem(n(e), t), {
-                key: e,
-                value: t,
-                shared: !1
-            }
-        },
-        async delete(e) {
-            return window.localStorage.removeItem(n(e)), {
-                key: e,
-                deleted: !0,
-                shared: !1
-            }
-        },
-        async list(e = "") {
-            let t = [];
-            for (let a = 0; a < window.localStorage.length; a++) {
-                let r = window.localStorage.key(a);
-                if (r && r.startsWith("ias:")) {
-                    let i = r.slice(4);
-                    i.startsWith(e) && t.push(i)
-                }
-            }
-            return {
-                keys: t,
-                prefix: e,
-                shared: !1
-            }
-        }
-    }
-}(0, uS.createRoot)(document.getElementById("root")).render(lS.default.createElement(oS, null));
+(0, uS.createRoot)(document.getElementById("root")).render(lS.default.createElement(IasPlasa, { peTot: !0 }, lS.default.createElement(oS, null)));
 })();
 /*! Bundled license information:
 
