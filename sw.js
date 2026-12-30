@@ -1,13 +1,25 @@
 /* IAS — lucrătorul care ține aplicația pornită și fără internet.
    La fiecare versiune nouă se schimbă numele depozitului de mai jos, vechiul
    depozit se șterge, iar telefonul preia noua versiune la următoarea pornire. */
-const CACHE = 'ias-v2.70.10.8';
+const CACHE = 'ias-v2.72.11.8';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.png', './icon-192.png'];
+
+/* Cât așteaptă pornirea după internet, când semnalul e slab, înainte să deschidă
+   ce are pe telefon. Versiunea nouă se descarcă mai departe, în fundal. */
+const RABDARE = 4000;
+
+/* Ține minte un răspuns, dar numai dacă e bun: o pagină de eroare a site-ului
+   (404, 503) nu are voie să ia locul aplicației. */
+const tine = (cheie, res) => res.ok
+  ? caches.open(CACHE).then((c) => c.put(cheie, res)).catch(() => {})
+  : Promise.resolve();
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
     caches.open(CACHE)
-      .then((c) => c.addAll(ASSETS))
+      // Direct de pe site, nu din memoria browserului: acolo pagina veche mai stă
+      // până la zece minute și s-ar fi salvat ea sub numele versiunii noi.
+      .then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' }))))
       .then(() => self.skipWaiting())
       .catch(() => self.skipWaiting())
   );
@@ -30,7 +42,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method === 'GET' && req.url.indexOf('cdnjs.cloudflare.com/ajax/libs/gsap/') !== -1) {
     e.respondWith(
       caches.match(req).then((hit) => hit || fetch(req).then((res) => {
-        if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+        e.waitUntil(tine(req, res.clone()));
         return res;
       }))
     );
@@ -48,7 +60,8 @@ self.addEventListener('fetch', (e) => {
   }
 
   // Pagina în sine: încercăm întâi internetul, ca o versiune nouă urcată de tine
-  // să fie preluată imediat; fără semnal, servim ce avem salvat.
+  // să fie preluată imediat; fără semnal, cu semnal prea slab sau cu site-ul în
+  // eroare, servim ce avem salvat.
   if (req.mode === 'navigate') {
     // Doar aplicația se ține minte ca aplicație. Altă pagină de pe site — cea
     // pe care elevii își aleg programul, de pildă — se cere normal: altfel,
@@ -56,29 +69,33 @@ self.addEventListener('fetch', (e) => {
     // semnal IAS pornea ca pagina elevului.
     const pagina = new URL(req.url).pathname.split('/').pop();
     if (pagina !== '' && pagina !== 'index.html') return;
+    const salvata = () => caches.match('./index.html').then((r) => r || caches.match('./'));
+    const net = fetch(req);
+    e.waitUntil(net.then((res) => tine('./index.html', res.clone())).catch(() => {}));
+    const rabdare = new Promise((gata) => setTimeout(gata, RABDARE));
     e.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put('./index.html', copy));
-          return res;
-        })
-        .catch(() => caches.match('./index.html').then((r) => r || caches.match('./')))
+      Promise.race([net.catch(() => null), rabdare]).then((res) => {
+        // o mutare a site-ului la altă adresă (opaqueredirect) o urmează browserul
+        if (res && (res.ok || res.type === 'opaqueredirect')) return res;
+        return salvata().then((r) => r || res || net);
+      })
     );
     return;
   }
 
-  // Restul (iconițe, manifest): din memorie, rapid, cu împrospătare în fundal.
+  // Restul (iconițe, manifest, mașinile): din memorie, rapid, cu împrospătare în
+  // fundal. Fișierele cerute cu numărul versiunii în adresă nu se mai schimbă,
+  // deci nu se mai descarcă a doua oară.
   e.respondWith(
     caches.match(req).then((hit) => {
-      const net = fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-          return res;
-        })
-        .catch(() => hit);
-      return hit || net;
+      if (hit && /[?&]v=/.test(req.url)) return hit;
+      const net = fetch(req).then((res) => {
+        const copie = res.clone();
+        return hit ? tine(req, copie).then(() => res) : (e.waitUntil(tine(req, copie)), res);
+      });
+      if (!hit) return net;
+      e.waitUntil(net.catch(() => {}));
+      return hit;
     })
   );
 });
